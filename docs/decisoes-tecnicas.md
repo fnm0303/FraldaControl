@@ -1,0 +1,669 @@
+# FraldaControl — Decisões Técnicas
+
+**Status:** vigente  
+**Versão:** 1.0  
+**Data:** 10/12/2026  
+**Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
+
+> Este é o documento central das decisões técnicas do FraldaControl. Escopo, regras de negócio, modelo de domínio e experiência do usuário permanecem no planejamento de produto. Em caso de conflito, este documento prevalece em temas técnicos; o planejamento prevalece em comportamento do produto.
+
+---
+
+## 1. Como usar este documento
+
+- Cada decisão tem um identificador `DT-xx` e um status: **Aceita**, **Proposta** ou **Pendente**.
+- Uma decisão só muda com atualização deste documento, incremento de versão e registro da data.
+- O índice completo está na seção 14; as pendências técnicas, na seção 15.
+- O modelo de entidades e as regras de negócio estão no planejamento de produto (seção 5) e não são repetidos aqui.
+
+## 2. Princípios técnicos
+
+1. **Simplicidade primeiro:** o produto atende uma família e tem baixo volume de dados; evitar complexidade cerimonial.
+2. **Fonte única de verdade:** o saldo é sempre derivado das movimentações.
+3. **Segurança por padrão:** autenticação obrigatória, HTTPS, cookies seguros, segredos fora do repositório.
+4. **Fronteiras claras:** domínio isolado de infraestrutura e de UI.
+5. **Testabilidade:** regras de negócio testáveis sem banco; fluxos críticos cobertos por integração.
+6. **Operação recuperável:** backup testado e procedimento de restauração definido.
+7. **Sem dependências desnecessárias:** nada de MediatR, AutoMapper, repositório genérico, SPA ou Docker no MVP.
+
+## 3. Stack e dependências
+
+| Item | Tecnologia | Versão | Observação |
+|---|---|---|---|
+| Runtime | .NET | 10 LTS (C# 14) | Versão de suporte de longo prazo |
+| Web | ASP.NET Core MVC + Razor Views | 10 | Server-side rendering |
+| UI | Bootstrap | 5.x | Responsivo, mobile-first |
+| ORM | EF Core | 10 | Code-first + migrations |
+| Banco | SQLite | — | Arquivo local em dev; `/home/data` na Azure |
+| Autenticação | ASP.NET Core Identity | 10 | EF stores + roles |
+| Testes | xUnit + `Microsoft.AspNetCore.Mvc.Testing` | — | Domínio e integração |
+| CI/CD | GitHub Actions | — | Build, teste, publish e deploy |
+| Hospedagem | Azure App Service (Linux) | — | Runtime .NET 10 |
+
+**Não utilizados no MVP:** MediatR, CQRS, AutoMapper, repositório genérico, FluentValidation, Serilog, Docker, SPA (React/Vue/Angular), API pública e testes E2E de UI.
+
+**Decisão DT-01:** adotar a stack acima, com versões fixadas no projeto e sem introduzir dependências fora desta lista sem atualização deste documento.
+
+## 4. Arquitetura da solução
+
+### 4.1 Camadas
+
+```mermaid
+flowchart TB
+    subgraph Apresentacao
+        WEB["FraldaControl.Web<br/>Controllers, Views, ViewModels, Identity UI"]
+    end
+    subgraph Nucleo
+        APP["FraldaControl.Application<br/>Casos de uso, DTOs, interfaces, Result"]
+        DOM["FraldaControl.Domain<br/>Entidades, enums, regras, exceções"]
+    end
+    subgraph Infraestrutura
+        INF["FraldaControl.Infrastructure<br/>EF Core, repositórios, migrations, seed"]
+    end
+
+    WEB --> APP
+    WEB -. "composição/DI" .-> INF
+    INF --> APP
+    APP --> DOM
+    INF --> DOM
+```
+
+**Regras de dependência:**
+
+- `Domain` não depende de nenhum outro projeto.
+- `Application` depende apenas de `Domain`.
+- `Infrastructure` implementa as interfaces de `Application` e referencia `Domain`.
+- `Web` depende de `Application` e de `Infrastructure` apenas no ponto de composição (`Program.cs`).
+
+### 4.2 Projetos e responsabilidades
+
+| Projeto | Responsabilidade | Referencia |
+|---|---|---|
+| `FraldaControl.Domain` | Entidades, enums, invariantes, serviços de domínio, exceções | — |
+| `FraldaControl.Application` | Casos de uso, DTOs, interfaces de repositório/unit of work, `Result`, validações de aplicação | Domain |
+| `FraldaControl.Infrastructure` | `DbContext`, configurações EF, repositórios, migrations, seed, Identity stores | Application, Domain |
+| `FraldaControl.Web` | Controllers, ViewModels, Views, filtros, composição de DI, configuração | Application, Infrastructure |
+| `FraldaControl.Domain.Tests` | Testes unitários de domínio | Domain |
+| `FraldaControl.IntegrationTests` | Testes de integração da aplicação web e do banco | Web |
+
+### 4.3 Estrutura da solução
+
+```text
+FraldaControl.sln
+src/
+  FraldaControl.Domain/
+    Entities/
+    Enums/
+    Exceptions/
+    Services/
+  FraldaControl.Application/
+    Abstractions/
+    DTOs/
+    UseCases/
+    Common/
+  FraldaControl.Infrastructure/
+    Persistence/
+      FraldaControlDbContext.cs
+      Configurations/
+      Migrations/
+      Repositories/
+      Seed/
+    Identity/
+  FraldaControl.Web/
+    Controllers/
+    ViewModels/
+    Views/
+    wwwroot/
+    Program.cs
+    appsettings.json
+tests/
+  FraldaControl.Domain.Tests/
+  FraldaControl.IntegrationTests/
+docs/
+  planejamento-produto.md
+  decisoes-tecnicas.md
+```
+
+### 4.4 Fluxo de uma requisição
+
+```text
+Controller (MVC)
+  → caso de uso (Application)
+    → interface de repositório (Application)
+      → implementação EF Core (Infrastructure)
+        → SQLite
+  ← Result/DTO
+← ViewModel
+← Razor View
+```
+
+- Controllers não acessam `DbContext` diretamente.
+- Casos de uso não conhecem detalhes de HTTP, Razor ou EF Core.
+- Consultas de leitura podem usar projeções diretas (`IQueryable`) encapsuladas em query services de `Application`, sem carregar entidades completas.
+
+### 4.5 Decisões de arquitetura
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-02 | Clean Architecture em quatro projetos + dois de teste | Fronteiras explícitas; um pouco mais de estrutura inicial |
+| DT-03 | ASP.NET Core MVC com Razor; sem SPA e sem API pública | Uma única aplicação, deploy simples, menos JavaScript |
+| DT-04 | Casos de uso explícitos em serviços de aplicação; sem MediatR/CQRS | Fluxo rastreável; menos abstração |
+| DT-05 | Repositórios específicos por agregado; sem repositório genérico | Interfaces pequenas e nomeadas; menos "magia" |
+| DT-06 | Mapeamento manual com extension methods; sem AutoMapper | Menos dependências e erros silenciosos |
+| DT-07 | `Result`/`Result<T>` para falhas esperadas; `DomainException` para invariantes | Erros de negócio previsíveis e testáveis |
+| DT-08 | `TimeProvider` injetado e `ICurrentUserService` em `Application` | Testes de data/hora e auditoria sem acoplamento à Web |
+
+## 5. Persistência e modelo de dados
+
+As entidades, campos, relacionamentos e regras de negócio estão no planejamento de produto (seção 5). Esta seção define como eles são implementados.
+
+### 5.1 Identificadores
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-09 | Chaves primárias e estrangeiras `Guid`, geradas pela aplicação com `Guid.CreateVersion7()` | IDs únicos sem auto-incremento; ordenação temporal e melhor localidade de índice |
+
+- Nenhum `Id` é gerado pelo banco.
+- `Guid v7` é obrigatório para novas entidades; não usar `Guid.NewGuid()` (v4) em chaves.
+- No SQLite, `Guid` é persistido como `TEXT` (padrão do provider). A otimização para `BLOB` não faz parte do MVP.
+- `ApplicationUser` e `ApplicationRole` usam `Guid` como chave e inicializam `Id` no construtor.
+- `ConfiguracaoGlobal` é uma linha única identificada por um `Guid` fixo conhecido (constante da aplicação) — **DT-16**.
+
+### 5.2 Mapeamento EF Core
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-10 | Uma classe `IEntityTypeConfiguration<T>` por entidade, aplicada por assembly | Mapeamento explícito e organizado |
+| | Relacionamentos com `DeleteBehavior.Restrict` | Histórico protegido contra exclusões em cascata |
+| | Índices únicos com `COLLATE NOCASE` em nomes e combinações | Unicidade sem diferenciar maiúsculas |
+| | `CHECK constraints` para quantidades, valores e limites de estoque | Defesa adicional no banco |
+
+- `FraldaControlDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>`.
+- Unicidades: `Marca.Nome`, `Tamanho.Descricao`, `Tamanho.Ordem`, `Produto (MarcaId, TamanhoId, Descricao)` e `ConfiguracaoEstoque.ProdutoId`.
+- Índices de consulta: `MovimentacoesEstoque (ProdutoId, Tipo)` e `MovimentacoesEstoque (DataHora)`.
+- `CHECK` mínimos: `Quantidade > 0`, `QuantidadeUnidades > 0`, `ValorCentavos IS NULL OR ValorCentavos >= 0`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo`.
+- **DT-13:** enums persistidos como texto; datas em UTC; valores monetários em centavos (`long`); quantidades em `int`.
+
+### 5.3 Saldo derivado
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-11 | Saldo calculado por consulta agrupada; nenhuma coluna materializada | Fonte única de verdade, sem dessincronização |
+
+- Consulta base: `SUM(CASE WHEN Tipo = 'Entrada' THEN QuantidadeUnidades ELSE -QuantidadeUnidades END)` agrupada por `ProdutoId`.
+- Dashboard e listagens usam projeções `AsNoTracking` com o saldo já agregado, evitando N+1.
+- Se o volume crescer, avaliar tabela de saldo com recálculo — fora do MVP.
+
+### 5.4 Concorrência e integridade
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-12 | Escritas de movimentação serializadas por `SemaphoreSlim` em processo, dentro de transação, com `busy_timeout=5000` | Evita saldo negativo por corrida em instância única |
+| | Journal padrão do SQLite; sem WAL em `/home` na Azure | WAL não é confiável em filesystem de rede |
+| | Uma única instância do App Service | SQLite não suporta escrita concorrente entre instâncias |
+
+- A validação de saldo e a gravação ocorrem na mesma transação.
+- Em edição/exclusão, o saldo resultante é recalculado considerando o efeito antigo e o novo.
+- Falha de lock (`SQLITE_BUSY`) é tratada com retry limitado e mensagem amigável.
+- Scale-out permanece bloqueado enquanto o banco for SQLite. Migração para Azure SQL é o caminho de saída (DT-35).
+
+### 5.5 Auditoria e exclusão lógica
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-14 | `SaveChanges` sobrescrito/interceptor preenche `CriadoEm` e `AtualizadoEm` com `TimeProvider` | Auditoria consistente sem código repetido |
+| | `RegistradoPorUsuarioId` preenchido via `ICurrentUserService` | Rastreabilidade das movimentações |
+| DT-15 | Cadastros com histórico usam `Ativo = false` em vez de exclusão física | Histórico preservado e reversível |
+
+- Exclusão física só é permitida quando não há dependências.
+- Produto inativo não recebe novas movimentações nem entra nos alertas; o Admin ainda pode corrigir o histórico.
+- Reativação é permitida a qualquer momento.
+
+### 5.6 Migrations e evolução do schema
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-17 | Migrations versionadas em `Infrastructure/Persistence/Migrations`; aplicadas na inicialização com retry; somente para frente | Schema reproduzível, sem `EnsureCreated` |
+
+- Comando de criação: `dotnet ef migrations add <Nome> -p src/FraldaControl.Infrastructure -s src/FraldaControl.Web`.
+- Nunca editar uma migration já aplicada; criar uma nova.
+- Antes de deploy com mudança de schema, gerar backup do banco.
+- Rollback = restaurar backup + reimplantar o artefato anterior.
+
+### 5.7 Arquivos e connection strings
+
+| Ambiente | Banco |
+|---|---|
+| Desenvolvimento | `src/FraldaControl.Web/fraldacontrol.dev.db` |
+| Testes | Arquivo temporário exclusivo por classe de teste |
+| Produção | `Data Source=/home/data/fraldacontrol.db` |
+
+- Adicionar `*.db`, `*.db-shm` e `*.db-wal` ao `.gitignore`.
+- Diretórios `/home/data` e `/home/keys` são criados na inicialização, se não existirem.
+
+## 6. Segurança e identidade
+
+### 6.1 Identidade e papéis
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-18 | ASP.NET Core Identity com `ApplicationUser : IdentityUser<Guid>` e `ApplicationRole : IdentityRole<Guid>`; papéis `Admin` e `Usuario` | Autenticação e autorização nativas, com chaves `Guid` |
+| DT-19 | Cadastro público fechado; primeiro Admin por seed; Admin cria contas e redefine senhas; sem confirmação ou recuperação por e-mail | Controle de acesso centralizado e sem dependência de SMTP |
+
+- O seed do Admin só executa se não existir nenhum usuário no papel `Admin`.
+- Se não houver Admin e as credenciais de seed não estiverem configuradas, a aplicação falha ao iniciar com mensagem clara.
+- Sem confirmação de e-mail e sem "esqueci minha senha" no MVP.
+- Admin redefine a senha diretamente; o usuário pode trocá-la depois em "Alterar senha".
+
+### 6.2 Política de senha e sessão
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-20 | Senha com mínimo de 10 caracteres, contendo letras e números; sem caractere especial obrigatório; lockout após 5 tentativas por 5 minutos | Equilíbrio entre segurança e uso familiar |
+| DT-21 | Cookies `HttpOnly`, `Secure` em produção, `SameSite=Lax`, expiração deslizante de 7 dias; "lembrar-me" por 30 dias | Sessão segura e conveniente em dispositivos próprios |
+
+- `SecurityStampValidatorOptions.ValidationInterval = 5 minutos` para refletir desativação e mudança de senha.
+- Desativar um usuário atualiza o `SecurityStamp`, invalidando sessões ativas no intervalo acima.
+
+### 6.3 Autorização
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-22 | Fallback policy `[Authorize]` global; ações públicas apenas login e health check; usuário inativo não autentica | Nenhuma rota nova fica aberta por esquecimento |
+
+**Matriz de permissões:**
+
+| Área | Admin | Usuário |
+|---|---|---|
+| Dashboard e consulta de saldos | Sim | Sim |
+| Consultar produtos, marcas e tamanhos | Sim | Sim |
+| Criar/editar/desativar marcas, tamanhos e produtos | Sim | Não |
+| Criar movimentações | Sim | Sim |
+| Editar/excluir movimentações | Sim | Não |
+| Configurações de estoque (globais e por produto) | Sim | Não |
+| Gestão de usuários | Sim | Não |
+
+- Permissão para o Usuário editar/excluir as próprias movimentações permanece em aberto (ver planejamento de produto, seção 12).
+
+### 6.4 Proteção da aplicação
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-23 | Antiforgery obrigatório em POST + ViewModels específicos (sem binding direto de entidades) | Proteção contra CSRF e overposting |
+| DT-24 | HTTPS Only no App Service, HSTS em produção, `UseHttpsRedirection`, `UseForwardedHeaders` e cookies `Secure` | Tráfego criptografado atrás do proxy da Azure |
+| DT-25 | Segredos apenas em App Service settings/Key Vault (produção) e user-secrets (desenvolvimento); nenhum segredo no repositório | Redução de vazamento de credenciais |
+
+- Data Protection com key ring persistido em `/home/keys` (produção) e `SetApplicationName("FraldaControl")`.
+- Acesso administrativo à Azure restrito; senha inicial do Admin trocada no primeiro acesso.
+- Logs não devem conter senhas, tokens ou dados sensíveis.
+
+## 7. Validação, erros e logs
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-26 | Validação em três camadas: DataAnnotations nos ViewModels, regras de aplicação (`Result`) e invariantes de domínio (`DomainException`) | UI amigável, regras centralizadas e domínio íntegro |
+| DT-27 | Controllers convertem `Result` em `ModelState`/`TempData`; middleware global trata exceções e registra logs com correlation ID | Mensagens claras em pt-BR e rastreabilidade |
+
+- Validação client-side é conveniência, nunca a única barreira.
+- Mensagens de negócio em pt-BR, orientadas à ação (ex.: "Estoque insuficiente: disponível 12, solicitado 20.").
+- Respostas: 400 para validação, 403 para acesso negado, 404 para não encontrado e 500 para erro inesperado.
+- Em produção, sem stack trace na tela; página amigável e log detalhado no servidor.
+- `Result` carrega código estável + mensagem, permitindo testes sem depender de texto.
+
+## 8. Convenções de código e UI
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-28 | UI pt-BR, responsiva, com Bootstrap; cultura `pt-BR`, moeda `R$`, fuso `America/Sao_Paulo`; datas persistidas em UTC e convertidas na apresentação | Consistência de formato e de horário |
+| DT-29 | Rotas de entidade com restrição `{id:guid}`; escrita somente via POST + antiforgery | URLs alinhadas ao tipo das chaves e proteção CSRF |
+
+- Identificadores de código em português sem acentos; `nullable` habilitado; `async/await` em toda I/O; `CancellationToken` nos casos de uso.
+- Entidades de domínio não são expostas diretamente às Views; usar ViewModels.
+- Entrada monetária em reais no formulário, convertida para centavos na aplicação e formatada na saída.
+- Sem framework JavaScript de SPA; JavaScript apenas para melhorias pontuais.
+- Tabelas responsivas com rolagem horizontal em telas pequenas; formulários em coluna única.
+
+## 9. Testes e qualidade
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-30 | xUnit para domínio e `WebApplicationFactory` + SQLite em arquivo temporário para integração; sem testes E2E de UI no MVP | Regras e fluxos críticos protegidos com baixo custo |
+
+**Domínio:**
+
+- Saldo com entradas e saídas.
+- Conversão pacote → unidades e snapshot.
+- Status de estoque nos limites exatos.
+- Saída maior que o saldo, data futura, quantidade e valor inválidos.
+- Regras de exclusão e desativação.
+- Configuração mínimo/ideal, incluindo mínimo > ideal.
+
+**Integração:**
+
+- Login/logout e redirecionamento para login.
+- Autorização por papel (Usuário não acessa cadastros/configurações/usuários).
+- CRUD de marca, tamanho e produto com unicidade.
+- Entrada em pacote com saldo correto.
+- Rejeição de saída que deixaria saldo negativo.
+- Edição/exclusão de movimentação com revalidação de saldo.
+- Dashboard com produto crítico.
+- Seed de tamanhos idempotente.
+- Banco isolado por classe de teste e removido ao final.
+
+**Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. UI sem testes automatizados no MVP.
+
+## 10. Configuração e bootstrap
+
+### 10.1 Configurações
+
+| Chave | Desenvolvimento | Produção |
+|---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | `Development` | `Production` |
+| `ConnectionStrings:Default` | `Data Source=fraldacontrol.dev.db` | `Data Source=/home/data/fraldacontrol.db` |
+| `DataProtection:KeysPath` | Pasta local ignorada pelo Git | `/home/keys` |
+| `Seed:AdminEmail` | user-secrets | App Service setting / Key Vault |
+| `Seed:AdminPassword` | user-secrets | App Service setting / Key Vault (referência) |
+
+### 10.2 Sequência de inicialização
+
+1. Criar diretórios de dados e de chaves, se necessário.
+2. Aplicar migrations pendentes com retry.
+3. Executar seed idempotente:
+   - Tamanhos RN (1), P (2), M (3), G (4), XG (5), se não existirem.
+   - `ConfiguracaoGlobal` com mínimo 10 e ideal 30, se não existir.
+   - Admin inicial, se não houver usuário no papel `Admin`.
+4. Iniciar o pipeline HTTP.
+
+- Seed não cria marcas nem produtos.
+- Em produção, migrations e seed rodam na única instância; não há execução concorrente.
+- Falha de migration encerra a inicialização e deixa o health check não saudável.
+
+## 11. Deploy e operação
+
+### 11.1 Topologia
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-31 | Azure App Service (Linux), runtime .NET 10, plano Basic ou superior, **1 instância**, Always On, HTTPS Only e health check em `/health` | Simplicidade e baixo custo, compatível com SQLite |
+
+- Domínio `*.azurewebsites.net` no MVP; domínio personalizado é opcional.
+- Deployment slots não são usados com SQLite (o swap pode trocar o arquivo em uso).
+- Health check verifica a aplicação e o acesso ao banco.
+
+### 11.2 Pipeline
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-32 | GitHub Actions: restore → build Release → test → publish → deploy com `azure/webapps-deploy` e publish profile em secret | Entrega reproduzível e testada antes do deploy |
+
+- Migrations e seed executam na inicialização; o pipeline não altera o banco diretamente.
+- O artefato publicado é imutável; rollback reimplanta a versão anterior.
+- Falha em teste bloqueia o deploy.
+
+### 11.3 Backup e restauração
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-33 | Backup diário e antes de cada deploy, usando `VACUUM INTO` para snapshot consistente, com cópia para Blob Storage ou download pelo Admin; retenção mínima de 7 dias | Recuperação possível em caso de corrupção ou erro de migração |
+
+- **Sem backup testado, o MVP não vai para produção.**
+- Restauração: parar a aplicação, substituir o arquivo pelo snapshot, subir a versão compatível e validar o health check.
+- O botão "Baixar backup" para o Admin é uma pendência técnica (seção 15).
+
+### 11.4 Logs e observabilidade
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-34 | `ILogger` + log stream do App Service; correlation ID por requisição; Application Insights apenas em fase futura | Diagnóstico suficiente sem custo adicional no MVP |
+
+- Não registrar senhas, tokens, connection strings ou dados pessoais desnecessários.
+- Erros de migration, lock e falha de health check devem ser logados com contexto.
+
+### 11.5 Migração para Azure SQL
+
+| ID | Decisão | Consequência |
+|---|---|---|
+| DT-35 | Migrar para Azure SQL se houver necessidade de mais de uma instância, erros recorrentes de lock, volume/latência acima do aceitável ou exigência de SLA | Queries devem permanecer independentes de provider |
+
+- Evitar SQL cru e recursos exclusivos do SQLite nos casos de uso.
+- `COLLATE NOCASE` é específico do SQLite; a migração exigirá collation case-insensitive equivalente no SQL Server.
+- A troca de provider é uma decisão nova, registrada neste documento.
+
+## 12. Roadmap de implementação
+
+Sequência técnica de construção, derivada do roadmap de produto. O MVP corresponde às Fases 0 a 4; o Pós-MVP não faz parte da entrega inicial. Cada fase termina com build e testes verdes, migration aplicável e um resultado demonstrável. Nenhuma fase avança antes dos critérios de saída da anterior.
+
+### 12.1 Visão geral
+
+| Fase | Foco | Entregável demonstrável | Depende de |
+|---|---|---|---|
+| 0 | Fundação | Aplicação sobe, login funciona e health check responde | — |
+| 1 | Cadastros | Marcas, tamanhos e produtos gerenciáveis | 0 |
+| 2 | Estoque | Movimentações, saldo e dashboard | 1 |
+| 3 | Configuração e acesso | Configuração por produto e gestão de usuários | 2 |
+| 4 | Produção | Aplicação publicada na Azure com backup testado | 3 |
+| Pós-MVP | Evolução | Consumo, previsão de duração e relatórios | 4 |
+
+```mermaid
+flowchart LR
+    F0["Fase 0<br/>Fundação"] --> F1["Fase 1<br/>Cadastros"]
+    F1 --> F2["Fase 2<br/>Estoque"]
+    F2 --> F3["Fase 3<br/>Configuração e acesso"]
+    F3 --> F4["Fase 4<br/>Produção"]
+    F4 -.-> F5["Pós-MVP<br/>Consumo e relatórios"]
+```
+
+**Decisões exercitadas por fase:**
+
+| Fase | Decisões principais |
+|---|---|
+| 0 | DT-01, DT-02, DT-03, DT-08, DT-17, DT-18, DT-19, DT-20, DT-21, DT-22, DT-24, DT-25 |
+| 1 | DT-09, DT-10, DT-13, DT-14, DT-15, DT-23, DT-26, DT-27, DT-28, DT-29, DT-30 |
+| 2 | DT-11, DT-12, DT-16, DT-26, DT-27, DT-30 |
+| 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25 |
+| 4 | DT-25, DT-31, DT-32, DT-33, DT-34 |
+
+### 12.2 Fase 0 — Fundação técnica
+
+**Objetivo:** ter o esqueleto da aplicação funcionando de ponta a ponta, com autenticação, banco e pipeline básico.
+
+**Entregas:**
+
+- Solution `FraldaControl.sln` com os quatro projetos de `src/` e os dois de `tests/`, respeitando as referências da DT-02.
+- Configuração de build: `nullable` habilitado, tratamento de warnings e cultura invariável no build.
+- `FraldaControlDbContext` vazio, provider SQLite, connection string de desenvolvimento e primeira migration.
+- Identity com chaves `Guid`, papéis `Admin` e `Usuario`, login, logout, acesso negado, política de senha, lockout e cookies.
+- Seed inicial do Admin para desenvolvimento (credenciais em user-secrets).
+- Layout base com Bootstrap, navegação, páginas de erro e cultura `pt-BR`.
+- Middleware de exceções, correlation ID e endpoint `/health`.
+- Pipeline de CI com restore, build e testes (mesmo que ainda vazios).
+
+**Critérios de saída:**
+
+- [ ] `dotnet run` sobe a aplicação e a migration cria o schema no SQLite.
+- [ ] Login com o Admin de desenvolvimento funciona; logout e acesso negado também.
+- [ ] `/health` responde com sucesso.
+- [ ] Build e testes verdes no CI.
+- [ ] Nenhum segredo versionado.
+
+### 12.3 Fase 1 — Cadastros
+
+**Objetivo:** permitir que o Admin mantenha o catálogo de marcas, tamanhos e produtos, com unicidade e desativação.
+
+**Entregas:**
+
+- Entidades `Marca`, `Tamanho` e `Produto` com invariantes de domínio e testes unitários.
+- Configurações EF com índices únicos `COLLATE NOCASE`, `DeleteBehavior.Restrict` e `CHECK constraints`; migration correspondente.
+- Repositórios específicos e casos de uso de CRUD, desativação e reativação, com `Result` para duplicidade e dependências.
+- Controllers, ViewModels e Views de marcas, tamanhos e produtos; escrita restrita ao Admin e leitura liberada ao Usuário.
+- Seed idempotente dos tamanhos RN, P, M, G e XG.
+- Testes de integração de unicidade, ordenação de tamanhos e bloqueio de exclusão de marca/tamanho com produtos.
+
+**Critérios de saída:**
+
+- [ ] Admin cria, edita, desativa e reativa marcas, tamanhos e produtos.
+- [ ] Nomes duplicados são rejeitados sem diferenciar maiúsculas.
+- [ ] Exclusão de marca/tamanho com produtos é bloqueada e oferece desativação.
+- [ ] Produto sem dependências pode ser excluído; a regra de bloqueio com movimentações será validada na Fase 2.
+- [ ] Seed de tamanhos é idempotente.
+- [ ] Usuário comum não acessa as telas de escrita.
+
+### 12.4 Fase 2 — Estoque e dashboard
+
+**Objetivo:** registrar entradas e saídas, calcular saldo e exibir a situação do estoque.
+
+**Entregas:**
+
+- Entidade `MovimentacaoEstoque`, enums de tipo e embalagem, conversão pacote → unidades e snapshot de `QuantidadeUnidades`, com testes.
+- `ConfiguracaoGlobal` com padrões mínimo 10 e ideal 30, semeada na inicialização.
+- Serviços de consulta de saldo com projeção agrupada, sem coluna materializada.
+- Casos de uso de criação, edição e exclusão de movimentações com transação, serialização por `SemaphoreSlim`, retry em `SQLITE_BUSY` e validação de saldo negativo.
+- Listagem de movimentações com filtros e paginação, formulário de criação/edição e ações rápidas de entrada/saída.
+- Dashboard com cards, lista "Precisa repor" e últimas movimentações, usando os padrões globais de estoque.
+- Testes de integração: conversão de pacote, saída acima do saldo, edição/exclusão com revalidação e destaque de produto crítico.
+
+**Critérios de saída:**
+
+- [ ] Entrada em pacote gera o saldo correto em unidades.
+- [ ] Saída maior que o saldo é rejeitada com mensagem clara.
+- [ ] Edição e exclusão de movimentação nunca deixam saldo negativo.
+- [ ] Produto com movimentações não pode ser excluído; a UI oferece desativação.
+- [ ] Dashboard exibe saldo, pacotes fechados/avulsos e status (OK, atenção, crítico).
+- [ ] Alertas usam os padrões globais enquanto a configuração por produto não existe.
+
+> A configuração específica por produto entra na Fase 3. Na Fase 2, o mínimo e o ideal globais já permitem validar todo o fluxo de alertas.
+
+### 12.5 Fase 3 — Configuração e acesso
+
+**Objetivo:** permitir ajuste fino do estoque por produto e concluir a gestão de usuários e permissões.
+
+**Entregas:**
+
+- Entidade `ConfiguracaoEstoque` (1:1 opcional por produto), tela de configuração e fallback para os padrões globais.
+- Tela de configurações globais editáveis pelo Admin.
+- Gestão de usuários pelo Admin: listar, criar, desativar/reativar e redefinir senha.
+- Troca da própria senha e tratamento de usuário inativo com invalidação de sessão via `SecurityStamp`.
+- Ajustes de autorização, página de acesso negado e mensagens de validação.
+- Testes de integração da matriz de permissões e do fallback de configuração.
+
+**Critérios de saída:**
+
+- [ ] Produto sem configuração usa mínimo e ideal globais.
+- [ ] Configuração por produto sobrescreve os padrões e respeita `mínimo <= ideal`.
+- [ ] Admin cria, desativa e redefine senha de usuários; usuário inativo não autentica.
+- [ ] Produto com configuração ou movimentação não pode ser excluído; a UI oferece desativação.
+- [ ] Matriz Admin × Usuário validada por testes.
+- [ ] Nenhuma rota sensível acessível sem autorização.
+
+### 12.6 Fase 4 — Produção
+
+**Objetivo:** publicar a aplicação na Azure com operação segura, persistência e recuperação.
+
+**Entregas:**
+
+- App Service Linux com .NET 10, plano Basic ou superior, HTTPS Only, Always On e health check configurado.
+- Configurações de produção: connection string em `/home/data`, key ring em `/home/keys`, seed do Admin e segredos em Key Vault.
+- Ajustes de produção: `UseForwardedHeaders`, HSTS, cookies `Secure`, migrations com retry e criação de diretórios.
+- Pipeline GitHub Actions com build, testes, publish e deploy por publish profile.
+- Rotina de backup diário e pré-deploy com `VACUUM INTO`, cópia externa e teste de restauração registrado em runbook.
+- Smoke tests em produção: login, cadastros, movimentação, dashboard, reinício e persistência dos dados.
+- Revisão de segurança: segredos, headers, cookies, logs sem dados sensíveis e ausência de stack trace em produção.
+
+**Critérios de saída:**
+
+- [ ] Aplicação acessível por HTTPS na URL da Azure.
+- [ ] Dados persistem após reinício e novo deploy.
+- [ ] Backup e restauração testados com sucesso.
+- [ ] Health check e logs operacionais funcionando.
+- [ ] Critérios de aceite do MVP (planejamento de produto, seção 10) atendidos.
+
+### 12.7 Pós-MVP
+
+Ordem sugerida, cada item exigindo nova decisão técnica registrada neste documento:
+
+1. **Consumo diário e previsão:** entidade `ConsumoDiario`, média de consumo e dias restantes até o mínimo.
+2. **Relatórios e gráficos:** histórico por período, gastos e exportação CSV.
+3. **Notificações:** e-mail ou push ao cruzar o estoque mínimo.
+4. **Multi-família:** isolamento por família, convites e configuração por unidade.
+5. **Melhorias operacionais:** leitura de código de barras, ajuste de inventário e custo médio.
+
+### 12.8 Regras de sequenciamento
+
+- Cada fase termina com CI verde, migration idempotente e demonstração funcional.
+- Funcionalidades de fases posteriores não entram antecipadamente, salvo dependência técnica explícita.
+- Migrations são somente para frente; após a Fase 4, todo deploy com mudança de schema exige backup prévio.
+- Cada fatia deve caber em um PR pequeno, com testes e atualização de documentação.
+- Mudanças de decisão durante a implementação atualizam este documento antes do código.
+
+## 13. Riscos técnicos e mitigação
+
+| Risco | Impacto | Mitigação |
+|---|---|---|
+| SQLite em `/home` da Azure (filesystem de rede) | Corrupção ou lentidão em escrita concorrente | Instância única, journal padrão, `busy_timeout`, backup frequente e plano de migração |
+| Escala horizontal acidental | Escritas concorrentes em arquivos diferentes ou locks | Bloquear scale-out e documentar no runbook |
+| Concorrência na edição de movimentações | Saldo negativo por corrida | Transação + `SemaphoreSlim` + retry em `SQLITE_BUSY` |
+| Perda de chaves de Data Protection | Logout de todos os usuários a cada deploy | Key ring persistido em `/home/keys` |
+| Alteração de `UnidadesPorPacote` | Histórico parecer inconsistente | Snapshot de `QuantidadeUnidades` e aviso na UI |
+| Fuso horário | Datas erradas no dashboard | UTC no banco e conversão para `America/Sao_Paulo` na apresentação |
+| Fragmentação de índice por `Guid` | Queda de performance com volume alto | `Guid.CreateVersion7()` (ordenado no tempo) |
+| Falha de migration em produção | Aplicação indisponível | Backup antes do deploy, migration com retry e rollback por artefato + backup |
+| Exclusão acidental de histórico | Perda de dados | `Restrict`, desativação, confirmação e backup |
+| Escopo crescer para relatórios/consumo | Atraso no MVP | Backlog separado e critérios de aceite fechados |
+
+## 14. Índice de decisões
+
+| ID | Decisão | Status | Seção |
+|---|---|---|---|
+| DT-01 | Stack .NET 10 + MVC + EF Core + SQLite + Identity + xUnit + Azure | Aceita | 3 |
+| DT-02 | Clean Architecture em quatro projetos + dois de teste | Aceita | 4 |
+| DT-03 | MVC com Razor; sem SPA e sem API pública | Aceita | 4 |
+| DT-04 | Casos de uso explícitos; sem MediatR/CQRS | Aceita | 4 |
+| DT-05 | Repositórios específicos; sem repositório genérico | Aceita | 4 |
+| DT-06 | Mapeamento manual; sem AutoMapper | Aceita | 4 |
+| DT-07 | `Result` para falhas esperadas + `DomainException` para invariantes | Aceita | 4 |
+| DT-08 | `TimeProvider` + `ICurrentUserService` | Aceita | 4 |
+| DT-09 | PKs/FKs `Guid` v7 geradas pela aplicação | Aceita | 5.1 |
+| DT-10 | Configuração EF por entidade, `Restrict`, índices `NOCASE` e `CHECK` | Aceita | 5.2 |
+| DT-11 | Saldo derivado por consulta agrupada | Aceita | 5.3 |
+| DT-12 | Concorrência com transação + semáforo + `busy_timeout`; instância única; sem WAL na Azure | Aceita | 5.4 |
+| DT-13 | Enums texto, UTC, centavos e quantidades `int` | Aceita | 5.2 |
+| DT-14 | Auditoria via `SaveChanges`/interceptor | Aceita | 5.5 |
+| DT-15 | Desativação lógica (`Ativo`) para cadastros com histórico | Aceita | 5.5 |
+| DT-16 | `ConfiguracaoGlobal` singleton com `Guid` fixo | Aceita | 5.1 |
+| DT-17 | Migrations versionadas, aplicadas na inicialização com retry | Aceita | 5.6 |
+| DT-18 | Identity com `Guid` e papéis Admin/Usuario | Aceita | 6.1 |
+| DT-19 | Cadastro fechado, Admin por seed, sem e-mail | Aceita | 6.1 |
+| DT-20 | Política de senha e lockout | Aceita | 6.2 |
+| DT-21 | Cookies e sessão | Aceita | 6.2 |
+| DT-22 | Autorização global e usuário inativo | Aceita | 6.3 |
+| DT-23 | Antiforgery + ViewModels contra overposting | Aceita | 6.4 |
+| DT-24 | HTTPS, HSTS, forwarded headers e cookies seguros | Aceita | 6.4 |
+| DT-25 | Segredos fora do repositório e key ring persistido | Aceita | 6.4 |
+| DT-26 | Validação em três camadas | Aceita | 7 |
+| DT-27 | Tratamento de erros e logs com correlation ID | Aceita | 7 |
+| DT-28 | UI pt-BR, cultura/fuso e formatação | Aceita | 8 |
+| DT-29 | Rotas `{id:guid}` e escrita via POST + antiforgery | Aceita | 8 |
+| DT-30 | Testes de domínio + integração; sem E2E no MVP | Aceita | 9 |
+| DT-31 | Azure App Service Linux, 1 instância, Always On, HTTPS e health check | Aceita | 11.1 |
+| DT-32 | Pipeline GitHub Actions com deploy por publish profile | Aceita | 11.2 |
+| DT-33 | Backup diário/pré-deploy com `VACUUM INTO` e retenção mínima | Aceita | 11.3 |
+| DT-34 | Logs via `ILogger`; Application Insights depois | Aceita | 11.4 |
+| DT-35 | Gatilhos e diretrizes para migrar para Azure SQL | Aceita | 11.5 |
+
+## 15. Pendências técnicas
+
+Itens ainda não fechados, com sugestão registrada:
+
+1. **Botão "Baixar backup" no MVP:** implementar exportação via `VACUUM INTO` para o Admin? Sugestão: sim, além da cópia externa.
+2. **Domínio personalizado e restrição de rede:** usar `*.azurewebsites.net` no MVP e, se necessário, Access Restrictions por IP.
+3. **Política de senha e lockout:** confirmar mínimo de 10 caracteres, 5 tentativas e bloqueio de 5 minutos.
+4. **Fuso horário:** confirmar `America/Sao_Paulo` fixo para toda a família.
+5. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
+6. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
+7. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
+8. **Ferramentas de qualidade:** avaliar `Directory.Packages.props`, analyzers e formatação automática antes da Fase 1.
+
+## 16. Referências
+
+- [Planejamento de produto](planejamento-produto.md): visão, escopo, modelo de domínio, regras de negócio, UX e critérios de aceite.
+- [Registro da entrevista](planejamento-produto.md#11-registro-da-entrevista): histórico das decisões de produto e técnicas.
