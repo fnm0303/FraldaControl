@@ -1,8 +1,60 @@
 ﻿@{
-    ViewData["Title"] = "Home Page";
+    ViewData["Title"] = "Início";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="mb-4">
+    <h1 class="h3 mb-1">Olá, @User.Identity?.Name</h1>
+    <p class="text-muted mb-0">
+        Este é o painel inicial do FraldaControl. Os módulos abaixo serão habilitados nas próximas fases.
+    </p>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-md-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <h2 class="h5 mb-0">Estoque de fraldas</h2>
+                    <span class="badge text-bg-secondary">Em breve</span>
+                </div>
+                <p class="text-muted mb-0">Saldo atual por tamanho, mínimos e alertas de reposição.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <h2 class="h5 mb-0">Movimentações</h2>
+                    <span class="badge text-bg-secondary">Em breve</span>
+                </div>
+                <p class="text-muted mb-0">Entradas de compra e saídas de uso, com histórico.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <h2 class="h5 mb-0">Cadastros</h2>
+                    <span class="badge text-bg-secondary">Em breve</span>
+                </div>
+                <p class="text-muted mb-0">Tamanhos de fralda, marcas e usuários da família.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <h2 class="h5 mb-0">Configuração</h2>
+                    <span class="badge text-bg-secondary">Em breve</span>
+                </div>
+                <p class="text-muted mb-0">Estoque mínimo padrão e demais ajustes da família.</p>
+            </div>
+        </div>
+    </div>
 </div>

@@ -3,7 +3,10 @@ using FraldaControl.Infrastructure.Health;
 using FraldaControl.Infrastructure.Identity;
 using FraldaControl.Infrastructure.Persistence;
 using FraldaControl.Infrastructure.Persistence.Seed;
+using FraldaControl.Web.Configuracao;
 using FraldaControl.Web.Identity;
+using FraldaControl.Web.Middleware;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +34,9 @@ builder.Services.AddAuthorization(opcoes =>
     opcoes.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 ConfiguracaoIdentity.Configurar(builder.Services, builder.Environment);
+CulturaConfiguracao.Configurar(builder.Services);
+HospedagemConfiguracao.ConfigurarDataProtection(builder.Services, configuracao, builder.Environment);
+HospedagemConfiguracao.ConfigurarCabecalhosEncaminhados(builder.Services);
 
 builder.Services.AddHealthChecks().AddCheck<VerificacaoBancoDados>("banco");
 
@@ -43,15 +49,39 @@ await SemeadorInicial.SemearAsync(
     app.Services.GetRequiredService<TimeProvider>(),
     app.Logger);
 
-if (!app.Environment.IsDevelopment())
+app.UseMiddleware<CorrelationIdMiddleware>();
+
+if (app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    app.UseDeveloperExceptionPage();
+}
+else
+{
+    app.UseForwardedHeaders();
+    app.UseExceptionHandler("/erro");
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
+app.UseStatusCodePagesWithReExecute("/erro/{0}");
+app.UseRequestLocalization();
 app.UseRouting();
 app.UseAuthentication();
+
+// A fallback policy autentica até rotas inexistentes, transformando um 404 em
+// redirecionamento para o login. Rotas sem endpoint respondem 404 direto, e o
+// StatusCodePages exibe a página de erro.
+app.Use(async (contexto, proximo) =>
+{
+    if (contexto.GetEndpoint() is null)
+    {
+        contexto.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    await proximo(contexto);
+});
+
 app.UseAuthorization();
 
 app.MapStaticAssets().AllowAnonymous();

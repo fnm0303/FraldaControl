@@ -1,0 +1,25 @@
+@model FraldaControl.Web.ViewModels.ErroViewModel
+@{
+    ViewData["Title"] = Model.Titulo;
+}
+
+<div class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-6">
+        <div class="card shadow-sm mt-4">
+            <div class="card-body p-4">
+                <p class="text-uppercase text-muted small mb-2">Erro @Model.Codigo</p>
+                <h1 class="h4 mb-2">@Model.Titulo</h1>
+                <p class="mb-4">@Model.Mensagem</p>
+
+                @if (!string.IsNullOrWhiteSpace(Model.CorrelationId))
+                {
+                    <p class="text-muted small">
+                        Código de rastreio: <code>@Model.CorrelationId</code>
+                    </p>
+                }
+
+                <a asp-controller="Home" asp-action="Index" class="btn btn-primary">Voltar ao início</a>
+            </div>
+        </div>
+    </div>
+</div>
