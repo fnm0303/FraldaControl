@@ -1,0 +1,61 @@
+# FraldaControl
+
+Aplicação web para uma única família controlar o estoque de fraldas de bebê. O planejamento de produto e as decisões técnicas ficam em [`docs/`](docs).
+
+**Status:** Fase 0 (Fundação) em implementação.
+
+## Requisitos
+
+- .NET SDK **10.0.405** ou superior (fixado em `global.json`).
+- Ferramentas locais do repositório: `dotnet tool restore`.
+- HTTPS de desenvolvimento: `dotnet dev-certs https --trust`.
+- IDE com suporte ao formato `.slnx` (Visual Studio 2022 17.14+ ou superior, Rider 2025.1+). Em qualquer ambiente com o SDK 10, os comandos `dotnet` funcionam normalmente.
+
+## Primeira execução
+
+As credenciais do Admin inicial **não** ficam no repositório. Configure-as em user-secrets antes de subir a aplicação:
+
+```powershell
+dotnet tool restore
+
+dotnet user-secrets set "Seed:AdminEmail" "admin@fraldacontrol.local" --project src/FraldaControl.Web
+dotnet user-secrets set "Seed:AdminPassword" "<senha com 10+ caracteres, letras e números>" --project src/FraldaControl.Web
+
+dotnet run --project src/FraldaControl.Web
+```
+
+Acesse a URL exibida no console. Sem um Admin cadastrado e sem as credenciais de seed, a aplicação falha ao iniciar com uma mensagem explicando o que configurar.
+
+O banco de desenvolvimento é criado em `src/FraldaControl.Web/fraldacontrol.dev.db`. As chaves de Data Protection ficam em `src/FraldaControl.Web/keys/`. Ambos são ignorados pelo Git.
+
+## Comandos
+
+```powershell
+dotnet build FraldaControl.slnx -c Release
+dotnet test FraldaControl.slnx -c Release
+dotnet format FraldaControl.slnx
+dotnet tool restore
+```
+
+Migrations (a aplicação aplica as pendentes na inicialização):
+
+```powershell
+dotnet ef migrations add <Nome> -p src/FraldaControl.Infrastructure -s src/FraldaControl.Web
+```
+
+## Estrutura
+
+```text
+src/
+  FraldaControl.Domain/          Entidades, enums, invariantes
+  FraldaControl.Application/     Casos de uso, DTOs, abstrações
+  FraldaControl.Infrastructure/  EF Core, Identity, migrations, seed
+  FraldaControl.Web/             Controllers, Views, composição
+tests/
+  FraldaControl.Domain.Tests/
+  FraldaControl.IntegrationTests/
+```
+
+## Fases
+
+O roadmap técnico está na seção 12 de [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md). A Fase 0 entrega solução, banco, Identity, layout base, health check e CI; cadastros, estoque, configuração e produção vêm nas fases seguintes.

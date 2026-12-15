@@ -1,0 +1,9 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup>  <UserSecretsId>855064ad-ffec-4740-91cd-b14254965b5d</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FraldaControl.Application\FraldaControl.Application.csproj" />
+    <ProjectReference Include="..\FraldaControl.Infrastructure\FraldaControl.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

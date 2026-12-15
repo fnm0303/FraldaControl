@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FraldaControl.Application/FraldaControl.Application.csproj" />
+    <Project Path="src/FraldaControl.Domain/FraldaControl.Domain.csproj" />
+    <Project Path="src/FraldaControl.Infrastructure/FraldaControl.Infrastructure.csproj" />
+    <Project Path="src/FraldaControl.Web/FraldaControl.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FraldaControl.Domain.Tests/FraldaControl.Domain.Tests.csproj" />
+    <Project Path="tests/FraldaControl.IntegrationTests/FraldaControl.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
