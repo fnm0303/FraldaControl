@@ -385,11 +385,8 @@ MigrationBackup/
 FodyWeavers.xsd
 
 # VS Code files for those working on multiple tools
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+# As configurações são locais de cada desenvolvedor; nenhuma é versionada.
+.vscode/
 *.code-workspace
 
 # Local History for Visual Studio Code
