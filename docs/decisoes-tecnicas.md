@@ -1,8 +1,8 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.0  
-**Data:** 10/12/2026  
+**Versão:** 1.1  
+**Data:** 15/12/2026  
 **Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
 
 > Este é o documento central das decisões técnicas do FraldaControl. Escopo, regras de negócio, modelo de domínio e experiência do usuário permanecem no planejamento de produto. Em caso de conflito, este documento prevalece em temas técnicos; o planejamento prevalece em comportamento do produto.
@@ -15,6 +15,11 @@
 - Uma decisão só muda com atualização deste documento, incremento de versão e registro da data.
 - O índice completo está na seção 14; as pendências técnicas, na seção 15.
 - O modelo de entidades e as regras de negócio estão no planejamento de produto (seção 5) e não são repetidos aqui.
+
+| Versão | Data | Alterações |
+|---|---|---|
+| 1.0 | 10/12/2026 | Versão inicial das decisões técnicas. |
+| 1.1 | 15/12/2026 | Ferramentas de qualidade (DT-36), fronteira do Identity (DT-37), erros/health/correlation (DT-38) e solução `.slnx` (DT-39), definidas na implementação da Fase 0. |
 
 ## 2. Princípios técnicos
 
@@ -89,28 +94,25 @@ flowchart TB
 ### 4.3 Estrutura da solução
 
 ```text
-FraldaControl.sln
+FraldaControl.slnx
 src/
   FraldaControl.Domain/
-    Entities/
-    Enums/
-    Exceptions/
-    Services/
+    Comum/
   FraldaControl.Application/
     Abstractions/
-    DTOs/
-    UseCases/
     Common/
   FraldaControl.Infrastructure/
+    Health/
+    Identity/
     Persistence/
-      FraldaControlDbContext.cs
       Configurations/
       Migrations/
-      Repositories/
       Seed/
-    Identity/
   FraldaControl.Web/
+    Configuracao/
     Controllers/
+    Identity/
+    Middleware/
     ViewModels/
     Views/
     wwwroot/
@@ -123,6 +125,9 @@ docs/
   planejamento-produto.md
   decisoes-tecnicas.md
 ```
+
+- A solução usa o formato `.slnx` (DT-39). Os diretórios de domínio (`Entities/`, `Enums/`, `Services/`) e os DTOs/casos de uso entram na Fase 1.
+- `Infrastructure/Identity` implementa o Identity e é acessado pela Web apenas por `IAutenticacaoService` (DT-37).
 
 ### 4.4 Fluxo de uma requisição
 
@@ -152,6 +157,8 @@ Controller (MVC)
 | DT-06 | Mapeamento manual com extension methods; sem AutoMapper | Menos dependências e erros silenciosos |
 | DT-07 | `Result`/`Result<T>` para falhas esperadas; `DomainException` para invariantes | Erros de negócio previsíveis e testáveis |
 | DT-08 | `TimeProvider` injetado e `ICurrentUserService` em `Application` | Testes de data/hora e auditoria sem acoplamento à Web |
+| DT-37 | O Identity fica em `Infrastructure`; a Web depende apenas de `IAutenticacaoService` (Application) e a Infrastructure implementa com `SignInManager` | Controllers e ViewModels não conhecem tipos do Identity; o fluxo de login é testável |
+| DT-39 | Solução no formato `.slnx` (padrão do SDK 10), usada por build, teste e formatação no CI | Arquivo de solução compacto; Visual Studio 2022 17.14+ e Rider 2025.1+ |
 
 ## 5. Persistência e modelo de dados
 
@@ -205,6 +212,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - A validação de saldo e a gravação ocorrem na mesma transação.
 - Em edição/exclusão, o saldo resultante é recalculado considerando o efeito antigo e o novo.
 - Falha de lock (`SQLITE_BUSY`) é tratada com retry limitado e mensagem amigável.
+- O EF Core 10 cria bancos SQLite em WAL por padrão; a inicialização executa `PRAGMA journal_mode = 'delete'` após as migrations para manter o journal padrão na Azure.
 - Scale-out permanece bloqueado enquanto o banco for SQLite. Migração para Azure SQL é o caminho de saída (DT-35).
 
 ### 5.5 Auditoria e exclusão lógica
@@ -238,8 +246,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | Testes | Arquivo temporário exclusivo por classe de teste |
 | Produção | `Data Source=/home/data/fraldacontrol.db` |
 
-- Adicionar `*.db`, `*.db-shm` e `*.db-wal` ao `.gitignore`.
-- Diretórios `/home/data` e `/home/keys` são criados na inicialização, se não existirem.
+- Os arquivos `*.db`, `*.db-shm` e `*.db-wal` e a pasta `keys/` estão no `.gitignore`.
+- Diretórios de dados e de chaves são criados na inicialização, se não existirem.
 
 ## 6. Segurança e identidade
 
@@ -264,6 +272,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - `SecurityStampValidatorOptions.ValidationInterval = 5 minutos` para refletir desativação e mudança de senha.
 - Desativar um usuário atualiza o `SecurityStamp`, invalidando sessões ativas no intervalo acima.
+- Cookie de autenticação `FraldaControl.Auth`; `AcessoNegadoPath` em `/conta/acesso-negado`.
+- `SignInManager` personalizado recusa usuários com `Ativo = false` mesmo com senha correta (DT-22).
 
 ### 6.3 Autorização
 
@@ -303,11 +313,14 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 |---|---|---|
 | DT-26 | Validação em três camadas: DataAnnotations nos ViewModels, regras de aplicação (`Result`) e invariantes de domínio (`DomainException`) | UI amigável, regras centralizadas e domínio íntegro |
 | DT-27 | Controllers convertem `Result` em `ModelState`/`TempData`; middleware global trata exceções e registra logs com correlation ID | Mensagens claras em pt-BR e rastreabilidade |
+| DT-38 | Página de erro MVC única em `/erro` e `/erro/{codigo}`, correlation ID em `X-Correlation-ID` e health check anônimo em `/health` | Erros consistentes, rastreáveis e sem stack trace em produção |
 
 - Validação client-side é conveniência, nunca a única barreira.
 - Mensagens de negócio em pt-BR, orientadas à ação (ex.: "Estoque insuficiente: disponível 12, solicitado 20.").
 - Respostas: 400 para validação, 403 para acesso negado, 404 para não encontrado e 500 para erro inesperado.
 - Em produção, sem stack trace na tela; página amigável e log detalhado no servidor.
+- O correlation ID é reaproveitado do cabeçalho da requisição quando válido ou gerado (Guid); aparece no log, na resposta e na página de erro como código de rastreio.
+- Rotas inexistentes respondem 404 com a página de erro mesmo para visitantes anônimos, sem redirecionar para o login.
 - `Result` carrega código estável + mensagem, permitindo testes sem depender de texto.
 
 ## 8. Convenções de código e UI
@@ -328,6 +341,12 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | ID | Decisão | Consequência |
 |---|---|---|
 | DT-30 | xUnit para domínio e `WebApplicationFactory` + SQLite em arquivo temporário para integração; sem testes E2E de UI no MVP | Regras e fluxos críticos protegidos com baixo custo |
+| DT-36 | Ferramentas de qualidade desde a Fase 0: Central Package Management, analyzers do SDK com warnings como erro, `.editorconfig` e `dotnet format --verify-no-changes` no CI | Build reprodutível e estilo consistente sem revisão manual |
+
+- `Directory.Packages.props` centraliza as versões; `Directory.Build.props` aplica `nullable`, warnings como erro, analyzers e `ContinuousIntegrationBuild` no CI.
+- `global.json` fixa o SDK `10.0.405` com `rollForward: latestFeature`.
+- "Cultura invariável no build" significa build determinístico no CI; a aplicação em execução usa `pt-BR` (DT-28).
+- Os projetos de teste começam vazios na Fase 0, mas já participam de `dotnet test` no CI.
 
 **Domínio:**
 
@@ -359,24 +378,28 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | Chave | Desenvolvimento | Produção |
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Development` | `Production` |
-| `ConnectionStrings:Default` | `Data Source=fraldacontrol.dev.db` | `Data Source=/home/data/fraldacontrol.db` |
-| `DataProtection:KeysPath` | Pasta local ignorada pelo Git | `/home/keys` |
+| `ConnectionStrings:Default` | `appsettings.Development.json` (`Data Source=fraldacontrol.dev.db`) | App Service setting (`Data Source=/home/data/fraldacontrol.db`) |
+| `DataProtection:KeysPath` | `keys` (pasta do projeto, ignorada pelo Git) | `/home/keys` |
 | `Seed:AdminEmail` | user-secrets | App Service setting / Key Vault |
 | `Seed:AdminPassword` | user-secrets | App Service setting / Key Vault (referência) |
+| `Seed:AdminNomeCompleto` | opcional (padrão "Administrador") | opcional |
+
+- `appsettings.json` não contém connection string; a ausência da chave encerra a inicialização com mensagem explicando onde configurá-la.
+- `dotnet user-secrets init` já está aplicado ao projeto Web; o `UserSecretsId` não é segredo.
 
 ### 10.2 Sequência de inicialização
 
 1. Criar diretórios de dados e de chaves, se necessário.
-2. Aplicar migrations pendentes com retry.
-3. Executar seed idempotente:
-   - Tamanhos RN (1), P (2), M (3), G (4), XG (5), se não existirem.
-   - `ConfiguracaoGlobal` com mínimo 10 e ideal 30, se não existir.
-   - Admin inicial, se não houver usuário no papel `Admin`.
-4. Iniciar o pipeline HTTP.
+2. Aplicar migrations pendentes com retry e forçar `journal_mode = 'delete'`.
+3. Garantir os papéis `Admin` e `Usuario`.
+4. Executar seed idempotente:
+   - Admin inicial, se não houver usuário no papel `Admin` (credenciais obrigatórias).
+   - Tamanhos RN (1), P (2), M (3), G (4), XG (5) e `ConfiguracaoGlobal` entram na Fase 1.
+5. Iniciar o pipeline HTTP.
 
 - Seed não cria marcas nem produtos.
 - Em produção, migrations e seed rodam na única instância; não há execução concorrente.
-- Falha de migration encerra a inicialização e deixa o health check não saudável.
+- Falha de migration ou falta de credenciais de seed encerra a inicialização; o health check não fica saudável.
 
 ## 11. Deploy e operação
 
@@ -418,6 +441,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Não registrar senhas, tokens, connection strings ou dados pessoais desnecessários.
 - Erros de migration, lock e falha de health check devem ser logados com contexto.
+- O correlation ID é devolvido em `X-Correlation-ID` e exibido na página de erro como código de rastreio (DT-38).
 
 ### 11.5 Migração para Azure SQL
 
@@ -457,7 +481,7 @@ flowchart LR
 
 | Fase | Decisões principais |
 |---|---|
-| 0 | DT-01, DT-02, DT-03, DT-08, DT-17, DT-18, DT-19, DT-20, DT-21, DT-22, DT-24, DT-25 |
+| 0 | DT-01, DT-02, DT-03, DT-08, DT-17, DT-18, DT-19, DT-20, DT-21, DT-22, DT-24, DT-25, DT-36, DT-37, DT-38, DT-39 |
 | 1 | DT-09, DT-10, DT-13, DT-14, DT-15, DT-23, DT-26, DT-27, DT-28, DT-29, DT-30 |
 | 2 | DT-11, DT-12, DT-16, DT-26, DT-27, DT-30 |
 | 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25 |
@@ -469,22 +493,24 @@ flowchart LR
 
 **Entregas:**
 
-- Solution `FraldaControl.sln` com os quatro projetos de `src/` e os dois de `tests/`, respeitando as referências da DT-02.
-- Configuração de build: `nullable` habilitado, tratamento de warnings e cultura invariável no build.
+- Solution `FraldaControl.slnx` com os quatro projetos de `src/` e os dois de `tests/`, respeitando as referências da DT-02 (DT-39).
+- Configuração de build: `nullable` habilitado, warnings como erro, analyzers, Central Package Management e `dotnet format` no CI (DT-36).
 - `FraldaControlDbContext` vazio, provider SQLite, connection string de desenvolvimento e primeira migration.
 - Identity com chaves `Guid`, papéis `Admin` e `Usuario`, login, logout, acesso negado, política de senha, lockout e cookies.
-- Seed inicial do Admin para desenvolvimento (credenciais em user-secrets).
+- Seed inicial do Admin para desenvolvimento (credenciais em user-secrets) e falha explícita sem credenciais.
 - Layout base com Bootstrap, navegação, páginas de erro e cultura `pt-BR`.
 - Middleware de exceções, correlation ID e endpoint `/health`.
-- Pipeline de CI com restore, build e testes (mesmo que ainda vazios).
+- Pipeline de CI com restore, verificação de formatação, build e testes (mesmo que ainda vazios).
 
 **Critérios de saída:**
 
-- [ ] `dotnet run` sobe a aplicação e a migration cria o schema no SQLite.
-- [ ] Login com o Admin de desenvolvimento funciona; logout e acesso negado também.
-- [ ] `/health` responde com sucesso.
-- [ ] Build e testes verdes no CI.
-- [ ] Nenhum segredo versionado.
+- [x] `dotnet run` sobe a aplicação e a migration cria o schema no SQLite.
+- [x] Login com o Admin de desenvolvimento funciona; logout e acesso negado também.
+- [x] `/health` responde com sucesso.
+- [x] Build e testes verdes no CI.
+- [x] Nenhum segredo versionado.
+
+Fase concluída em 15/12/2026, com validação manual em `http` e `Release`.
 
 ### 12.3 Fase 1 — Cadastros
 
@@ -649,6 +675,10 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 | DT-33 | Backup diário/pré-deploy com `VACUUM INTO` e retenção mínima | Aceita | 11.3 |
 | DT-34 | Logs via `ILogger`; Application Insights depois | Aceita | 11.4 |
 | DT-35 | Gatilhos e diretrizes para migrar para Azure SQL | Aceita | 11.5 |
+| DT-36 | Ferramentas de qualidade no build (CPM, analyzers, `dotnet format`) | Aceita | 9 |
+| DT-37 | Identity em `Infrastructure` atrás de `IAutenticacaoService` | Aceita | 4.5 |
+| DT-38 | Páginas de erro MVC, correlation ID e `/health` | Aceita | 7 |
+| DT-39 | Solução no formato `.slnx` | Aceita | 4.3 |
 
 ## 15. Pendências técnicas
 
@@ -656,12 +686,10 @@ Itens ainda não fechados, com sugestão registrada:
 
 1. **Botão "Baixar backup" no MVP:** implementar exportação via `VACUUM INTO` para o Admin? Sugestão: sim, além da cópia externa.
 2. **Domínio personalizado e restrição de rede:** usar `*.azurewebsites.net` no MVP e, se necessário, Access Restrictions por IP.
-3. **Política de senha e lockout:** confirmar mínimo de 10 caracteres, 5 tentativas e bloqueio de 5 minutos.
-4. **Fuso horário:** confirmar `America/Sao_Paulo` fixo para toda a família.
-5. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
-6. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
-7. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
-8. **Ferramentas de qualidade:** avaliar `Directory.Packages.props`, analyzers e formatação automática antes da Fase 1.
+3. **Fuso horário:** confirmar `America/Sao_Paulo` fixo para toda a família.
+4. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
+5. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
+6. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
 
 ## 16. Referências
 

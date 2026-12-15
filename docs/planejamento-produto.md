@@ -455,4 +455,4 @@ Pontos de produto a confirmar durante a implementação, com sugestão registrad
 2. **Usuário pode ver valores em R$?** Sugestão: sim, sem relatórios financeiros no MVP.
 3. **"Estoque ideal" como gatilho de atenção:** confirmar que a faixa entre mínimo e ideal é apenas aviso, sem bloquear operações.
 
-As pendências técnicas (backup, domínio/rede, política de senha, fuso horário, Azure SQL e ferramentas de qualidade) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
+As pendências técnicas (backup, domínio/rede, fuso horário, Azure SQL e retenção de logs) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).

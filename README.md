@@ -2,7 +2,7 @@
 
 Aplicação web para uma única família controlar o estoque de fraldas de bebê. O planejamento de produto e as decisões técnicas ficam em [`docs/`](docs).
 
-**Status:** Fase 0 (Fundação) em implementação.
+**Status:** Fase 0 (Fundação) concluída; Fase 1 (Cadastros) é a próxima.
 
 ## Requisitos
 
