@@ -23,6 +23,15 @@
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-controller="Home" asp-action="Index">Início</a>
                         </li>
+                        @if (User.IsInRole(Papeis.Admin))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Marcas" asp-action="Index">Marcas</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Tamanhos" asp-action="Index">Tamanhos</a>
+                            </li>
+                        }
                     </ul>
                     <ul class="navbar-nav align-items-sm-center">
                         @if (User.Identity?.IsAuthenticated == true)
@@ -49,6 +58,7 @@
     </header>
 
     <main role="main" class="container flex-grow-1 pb-3">
+        <partial name="_Alertas" />
         @RenderBody()
     </main>
 

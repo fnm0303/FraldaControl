@@ -1,0 +1,51 @@
+@model TamanhoFormViewModel
+@{
+    var edicao = Model.Id.HasValue;
+    var titulo = edicao ? "Editar tamanho" : "Novo tamanho";
+    var acao = edicao ? "Atualizar" : "Criar";
+    ViewData["Title"] = titulo;
+}
+
+<div class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-6">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h1 class="h3 mb-0">@titulo</h1>
+            <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Voltar</a>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <form asp-action="@acao" asp-route-id="@Model.Id" method="post">
+                    @if (edicao)
+                    {
+                        <input type="hidden" asp-for="Id" />
+                    }
+
+                    <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+                    <div class="mb-3">
+                        <label asp-for="Descricao" class="form-label"></label>
+                        <input asp-for="Descricao" class="form-control" maxlength="@Tamanho.TamanhoMaximoDescricao" autofocus />
+                        <span asp-validation-for="Descricao" class="text-danger"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="Ordem" class="form-label"></label>
+                        <input asp-for="Ordem" class="form-control" type="number" min="@Tamanho.OrdemMinima" step="1" />
+                        <span asp-validation-for="Ordem" class="text-danger"></span>
+                        <div class="form-text">Ordem de exibição, menor primeiro (ex.: RN = 1, P = 2, M = 3).</div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Salvar</button>
+                        <a asp-action="Index" class="btn btn-outline-secondary">Cancelar</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}
