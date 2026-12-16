@@ -1,7 +1,9 @@
 using FraldaControl.Domain.Comum;
+using FraldaControl.Domain.Entidades;
 using FraldaControl.Infrastructure.Identity;
 
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -10,12 +12,29 @@ namespace FraldaControl.Infrastructure.Persistence.Seed;
 
 public static class SemeadorInicial
 {
-    public static async Task SemearAsync(IServiceProvider servicos, IConfiguration configuracao, TimeProvider relogio, ILogger logger)
+    private static readonly (string Descricao, int Ordem)[] TamanhosPadrao =
+    [
+        ("RN", 1),
+        ("P", 2),
+        ("M", 3),
+        ("G", 4),
+        ("XG", 5)
+    ];
+
+    public static async Task SemearAsync(
+        IServiceProvider servicos,
+        IConfiguration configuracao,
+        TimeProvider relogio,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
     {
         await using var escopo = servicos.CreateAsyncScope();
         var provedor = escopo.ServiceProvider;
+        var banco = provedor.GetRequiredService<FraldaControlDbContext>();
         var gerenciadorPapeis = provedor.GetRequiredService<RoleManager<ApplicationRole>>();
         var gerenciadorUsuarios = provedor.GetRequiredService<UserManager<ApplicationUser>>();
+
+        await SemearTamanhosAsync(banco, logger, cancellationToken);
 
         foreach (var papel in new[] { Papeis.Admin, Papeis.Usuario })
         {
@@ -69,6 +88,48 @@ public static class SemeadorInicial
         }
 
         logger.LogInformation("Seed: Admin inicial {Email} criado.", usuario.Email);
+    }
+
+    private static async Task SemearTamanhosAsync(
+        FraldaControlDbContext banco,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var existentes = await banco.Tamanhos
+            .Select(tamanho => new { tamanho.Descricao, tamanho.Ordem })
+            .ToListAsync(cancellationToken);
+
+        var descricoes = existentes.Select(tamanho => tamanho.Descricao).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ordens = existentes.Select(tamanho => tamanho.Ordem).ToHashSet();
+        var adicionados = 0;
+
+        foreach (var (descricao, ordem) in TamanhosPadrao)
+        {
+            if (descricoes.Contains(descricao))
+            {
+                continue;
+            }
+
+            if (ordens.Contains(ordem))
+            {
+                logger.LogWarning(
+                    "Seed: a ordem {Ordem} já está ocupada por outro tamanho; o tamanho padrão '{Descricao}' não foi criado.",
+                    ordem,
+                    descricao);
+                continue;
+            }
+
+            banco.Tamanhos.Add(new Tamanho(descricao, ordem));
+            descricoes.Add(descricao);
+            ordens.Add(ordem);
+            adicionados++;
+        }
+
+        if (adicionados > 0)
+        {
+            await banco.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("Seed: {Quantidade} tamanho(s) padrão criado(s).", adicionados);
+        }
     }
 
     private static string DescreverErros(IdentityResult resultado)

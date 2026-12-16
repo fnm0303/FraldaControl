@@ -26,6 +26,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddDbContext<FraldaControlDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddScoped<IAutenticacaoService, AutenticacaoService>();
 builder.Services.AdicionarIdentityFraldaControl();
+builder.Services.AdicionarPersistenciaFraldaControl();
 
 builder.Services.AddControllersWithViews(opcoes =>
     opcoes.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
