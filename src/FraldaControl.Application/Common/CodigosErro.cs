@@ -1,8 +1,8 @@
 namespace FraldaControl.Application.Common;
 
 /// <summary>
-/// Códigos estáveis das falhas esperadas. Os controllers usam o código para
-/// mapear o erro ao campo do formulário ou a uma mensagem temporária, sem
+/// C�digos est�veis das falhas esperadas. Os controllers usam o c�digo para
+/// mapear o erro ao campo do formul�rio ou a uma mensagem tempor�ria, sem
 /// depender do texto exibido (DT-26 e DT-27).
 /// </summary>
 public static class CodigosErro
@@ -23,11 +23,27 @@ public static class CodigosErro
 
     public const string TamanhoEmUso = "tamanho_em_uso";
 
+    public const string ProdutoEmUso = "produto_em_uso";
+
     public const string MarcaNaoEncontrada = "marca_nao_encontrada";
 
     public const string TamanhoNaoEncontrado = "tamanho_nao_encontrado";
 
+    public const string ProdutoNaoEncontrado = "produto_nao_encontrado";
+
     public const string MarcaInativa = "marca_inativa";
 
     public const string TamanhoInativo = "tamanho_inativo";
+
+    public const string ProdutoInativo = "produto_inativo";
+
+    public const string MovimentacaoNaoEncontrada = "movimentacao_nao_encontrada";
+
+    public const string EstoqueInsuficiente = "estoque_insuficiente";
+
+    public const string DataHoraFutura = "data_hora_futura";
+
+    public const string UsuarioNaoIdentificado = "usuario_nao_identificado";
+
+    public const string BancoOcupado = "banco_ocupado";
 }

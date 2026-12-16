@@ -1,7 +1,12 @@
+using FraldaControl.Domain.Enums;
+
 namespace FraldaControl.Application.DTOs;
 
 /// <summary>
-/// Filtros da listagem de produtos. Campos nulos não restringem o resultado.
-/// O filtro por situação de estoque entra na Fase 2.
+/// Filtros da listagem de produtos. Campos nulos n�o restringem o resultado.
 /// </summary>
-public sealed record FiltroProdutos(Guid? MarcaId = null, Guid? TamanhoId = null, bool? Ativo = null);
+public sealed record FiltroProdutos(
+    Guid? MarcaId = null,
+    Guid? TamanhoId = null,
+    bool? Ativo = null,
+    SituacaoEstoque? Situacao = null);
