@@ -23,6 +23,12 @@
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-controller="Home" asp-action="Index">Início</a>
                         </li>
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Produtos" asp-action="Index">Produtos</a>
+                            </li>
+                        }
                         @if (User.IsInRole(Papeis.Admin))
                         {
                             <li class="nav-item">

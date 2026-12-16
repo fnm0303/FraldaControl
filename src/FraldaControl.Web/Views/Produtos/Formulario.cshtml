@@ -1,0 +1,90 @@
+@model ProdutoFormViewModel
+@{
+    var edicao = Model.Id.HasValue;
+    var titulo = edicao ? "Editar produto" : "Novo produto";
+    var acao = edicao ? "Atualizar" : "Criar";
+    ViewData["Title"] = titulo;
+}
+
+<div class="row justify-content-center">
+    <div class="col-12 col-md-9 col-lg-7">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h1 class="h3 mb-0">@titulo</h1>
+            <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Voltar</a>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <form asp-action="@acao" asp-route-id="@Model.Id" method="post">
+                    @if (edicao)
+                    {
+                        <input type="hidden" asp-for="Id" />
+                    }
+
+                    <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+                    <div class="row g-3">
+                        <div class="col-12 col-sm-6">
+                            <label asp-for="MarcaId" class="form-label"></label>
+                            <select asp-for="MarcaId" class="form-select">
+                                <option value="">Selecione uma marca</option>
+                                @foreach (var marca in Model.Marcas)
+                                {
+                                    var selecionada = Model.MarcaId == marca.Id;
+                                    var desabilitada = !marca.Ativo && !selecionada;
+                                    <option value="@marca.Id" selected="@selecionada" disabled="@desabilitada">
+                                        @(marca.Ativo ? marca.Nome : $"{marca.Nome} (inativa)")
+                                    </option>
+                                }
+                            </select>
+                            <span asp-validation-for="MarcaId" class="text-danger"></span>
+                        </div>
+
+                        <div class="col-12 col-sm-6">
+                            <label asp-for="TamanhoId" class="form-label"></label>
+                            <select asp-for="TamanhoId" class="form-select">
+                                <option value="">Selecione um tamanho</option>
+                                @foreach (var tamanho in Model.Tamanhos)
+                                {
+                                    var selecionado = Model.TamanhoId == tamanho.Id;
+                                    var desabilitado = !tamanho.Ativo && !selecionado;
+                                    <option value="@tamanho.Id" selected="@selecionado" disabled="@desabilitado">
+                                        @(tamanho.Ativo ? tamanho.Descricao : $"{tamanho.Descricao} (inativo)")
+                                    </option>
+                                }
+                            </select>
+                            <span asp-validation-for="TamanhoId" class="text-danger"></span>
+                        </div>
+
+                        <div class="col-12">
+                            <label asp-for="Descricao" class="form-label"></label>
+                            <input asp-for="Descricao" class="form-control" maxlength="@Produto.TamanhoMaximoDescricao" autofocus />
+                            <span asp-validation-for="Descricao" class="text-danger"></span>
+                        </div>
+
+                        <div class="col-12 col-sm-6">
+                            <label asp-for="UnidadesPorPacote" class="form-label"></label>
+                            <input asp-for="UnidadesPorPacote" class="form-control" type="number"
+                                   min="@Produto.UnidadesPorPacoteMinimo" max="@Produto.UnidadesPorPacoteMaximo" step="1" />
+                            <span asp-validation-for="UnidadesPorPacote" class="text-danger"></span>
+                            <div class="form-text">Quantidade de fraldas em cada pacote (entre 1 e 200).</div>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info mt-3 mb-0" role="note">
+                        Alterar as unidades por pacote não modifica o histórico de movimentações nem o saldo já registrado.
+                    </div>
+
+                    <div class="d-flex gap-2 mt-3">
+                        <button type="submit" class="btn btn-primary">Salvar</button>
+                        <a asp-action="Index" class="btn btn-outline-secondary">Cancelar</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

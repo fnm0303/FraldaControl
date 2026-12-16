@@ -1,0 +1,136 @@
+@model ProdutoListaViewModel
+@{
+    ViewData["Title"] = "Produtos";
+    var ehAdmin = User.IsInRole(Papeis.Admin);
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Produtos</h1>
+        <p class="text-muted mb-0">Produtos de fralda cadastrados por marca e tamanho.</p>
+    </div>
+    @if (ehAdmin)
+    {
+        <a asp-action="Novo" class="btn btn-primary">Novo produto</a>
+    }
+</div>
+
+<form method="get" asp-action="Index" class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filtroMarcaId" class="form-label">Marca</label>
+                <select id="filtroMarcaId" name="marcaId" class="form-select">
+                    <option value="">Todas</option>
+                    @foreach (var marca in Model.Marcas)
+                    {
+                        <option value="@marca.Id" selected="@(Model.MarcaId == marca.Id)">
+                            @(marca.Ativo ? marca.Nome : $"{marca.Nome} (inativa)")
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filtroTamanhoId" class="form-label">Tamanho</label>
+                <select id="filtroTamanhoId" name="tamanhoId" class="form-select">
+                    <option value="">Todos</option>
+                    @foreach (var tamanho in Model.Tamanhos)
+                    {
+                        <option value="@tamanho.Id" selected="@(Model.TamanhoId == tamanho.Id)">
+                            @(tamanho.Ativo ? tamanho.Descricao : $"{tamanho.Descricao} (inativo)")
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filtroAtivo" class="form-label">Status</label>
+                <select id="filtroAtivo" name="ativo" class="form-select">
+                    <option value="">Todos</option>
+                    <option value="true" selected="@(Model.Ativo == true)">Ativos</option>
+                    <option value="false" selected="@(Model.Ativo == false)">Inativos</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3 d-flex gap-2">
+                <button type="submit" class="btn btn-outline-primary">Filtrar</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Limpar</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+@if (Model.Produtos.Count == 0)
+{
+    <div class="alert alert-info">
+        @(Model.TemFiltro ? "Nenhum produto encontrado para os filtros selecionados." : "Nenhum produto cadastrado.")
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped align-middle bg-white">
+            <thead>
+                <tr>
+                    <th>Produto</th>
+                    <th>Marca</th>
+                    <th>Tamanho</th>
+                    <th>Unidades por pacote</th>
+                    <th>Status</th>
+                    <th class="text-end">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var produto in Model.Produtos)
+                {
+                    <tr>
+                        <td>
+                            <a asp-action="Detalhes" asp-route-id="@produto.Id">@produto.Descricao</a>
+                        </td>
+                        <td>@produto.MarcaNome</td>
+                        <td>@produto.TamanhoDescricao</td>
+                        <td>@produto.UnidadesPorPacote</td>
+                        <td>
+                            @if (produto.Ativo)
+                            {
+                                <span class="badge text-bg-success">Ativo</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-secondary">Inativo</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                <a asp-action="Detalhes" asp-route-id="@produto.Id" class="btn btn-sm btn-outline-secondary">Detalhes</a>
+
+                                @if (ehAdmin)
+                                {
+                                    <a asp-action="Editar" asp-route-id="@produto.Id" class="btn btn-sm btn-outline-primary">Editar</a>
+
+                                    @if (produto.Ativo)
+                                    {
+                                        <form asp-action="Desativar" asp-route-id="@produto.Id" method="post" class="d-inline"
+                                              onsubmit="return confirm('Desativar este produto? Ele não receberá novas movimentações enquanto estiver inativo.');">
+                                            <button type="submit" class="btn btn-sm btn-outline-warning">Desativar</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <form asp-action="Reativar" asp-route-id="@produto.Id" method="post" class="d-inline"
+                                              onsubmit="return confirm('Reativar este produto?');">
+                                            <button type="submit" class="btn btn-sm btn-outline-success">Reativar</button>
+                                        </form>
+                                    }
+
+                                    <form asp-action="Excluir" asp-route-id="@produto.Id" method="post" class="d-inline"
+                                          onsubmit="return confirm('Excluir este produto? A exclusão não pode ser desfeita.');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
+                                    </form>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

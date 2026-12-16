@@ -1,0 +1,78 @@
+@model ProdutoDetalhesViewModel
+@{
+    ViewData["Title"] = "Detalhes do produto";
+    var ehAdmin = User.IsInRole(Papeis.Admin);
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">@Model.Descricao</h1>
+        <p class="text-muted mb-0">Detalhes do produto cadastrado.</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Voltar</a>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Marca</dt>
+            <dd class="col-sm-9">@Model.MarcaNome</dd>
+
+            <dt class="col-sm-3">Tamanho</dt>
+            <dd class="col-sm-9">@Model.TamanhoDescricao</dd>
+
+            <dt class="col-sm-3">Unidades por pacote</dt>
+            <dd class="col-sm-9">@Model.UnidadesPorPacote</dd>
+
+            <dt class="col-sm-3">Status</dt>
+            <dd class="col-sm-9">
+                @if (Model.Ativo)
+                {
+                    <span class="badge text-bg-success">Ativo</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-secondary">Inativo</span>
+                }
+            </dd>
+        </dl>
+    </div>
+</div>
+
+@if (ehAdmin)
+{
+    <div class="card shadow-sm mb-3">
+        <div class="card-body d-flex gap-2 flex-wrap">
+            <a asp-action="Editar" asp-route-id="@Model.Id" class="btn btn-outline-primary">Editar</a>
+
+            @if (Model.Ativo)
+            {
+                <form asp-action="Desativar" asp-route-id="@Model.Id" method="post" class="d-inline"
+                      onsubmit="return confirm('Desativar este produto? Ele não receberá novas movimentações enquanto estiver inativo.');">
+                    <button type="submit" class="btn btn-outline-warning">Desativar</button>
+                </form>
+            }
+            else
+            {
+                <form asp-action="Reativar" asp-route-id="@Model.Id" method="post" class="d-inline"
+                      onsubmit="return confirm('Reativar este produto?');">
+                    <button type="submit" class="btn btn-outline-success">Reativar</button>
+                </form>
+            }
+
+            <form asp-action="Excluir" asp-route-id="@Model.Id" method="post" class="d-inline"
+                  onsubmit="return confirm('Excluir este produto? A exclusão não pode ser desfeita.');">
+                <button type="submit" class="btn btn-outline-danger">Excluir</button>
+            </form>
+        </div>
+    </div>
+}
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h2 class="h5 mb-2">Histórico de movimentações</h2>
+        <p class="text-muted mb-0">
+            O histórico de entradas e saídas deste produto será exibido nesta tela na Fase 2.
+        </p>
+    </div>
+</div>
