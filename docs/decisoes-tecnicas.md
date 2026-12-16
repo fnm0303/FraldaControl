@@ -1,8 +1,8 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.1  
-**Data:** 15/12/2026  
+**Versão:** 1.2  
+**Data:** 16/12/2026  
 **Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
 
 > Este é o documento central das decisões técnicas do FraldaControl. Escopo, regras de negócio, modelo de domínio e experiência do usuário permanecem no planejamento de produto. Em caso de conflito, este documento prevalece em temas técnicos; o planejamento prevalece em comportamento do produto.
@@ -20,6 +20,7 @@
 |---|---|---|
 | 1.0 | 10/12/2026 | Versão inicial das decisões técnicas. |
 | 1.1 | 15/12/2026 | Ferramentas de qualidade (DT-36), fronteira do Identity (DT-37), erros/health/correlation (DT-38) e solução `.slnx` (DT-39), definidas na implementação da Fase 0. |
+| 1.2 | 16/12/2026 | Fase 1 (Cadastros) concluída: estrutura da solução, mapeamento EF, auditoria, harness de integração, seed de tamanhos e critérios de saída atualizados. |
 
 ## 2. Princípios técnicos
 
@@ -98,15 +99,20 @@ FraldaControl.slnx
 src/
   FraldaControl.Domain/
     Comum/
+    Entidades/
   FraldaControl.Application/
     Abstractions/
+      Persistencia/
     Common/
+    DTOs/
+    Servicos/
   FraldaControl.Infrastructure/
     Health/
     Identity/
     Persistence/
       Configurations/
       Migrations/
+      Repositorios/
       Seed/
   FraldaControl.Web/
     Configuracao/
@@ -126,7 +132,7 @@ docs/
   decisoes-tecnicas.md
 ```
 
-- A solução usa o formato `.slnx` (DT-39). Os diretórios de domínio (`Entities/`, `Enums/`, `Services/`) e os DTOs/casos de uso entram na Fase 1.
+- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação (DTOs e serviços), repositórios EF e seed com os cadastros; enums e serviços de estoque entram na Fase 2.
 - `Infrastructure/Identity` implementa o Identity e é acessado pela Web apenas por `IAutenticacaoService` (DT-37).
 
 ### 4.4 Fluxo de uma requisição
@@ -187,8 +193,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - `FraldaControlDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>`.
 - Unicidades: `Marca.Nome`, `Tamanho.Descricao`, `Tamanho.Ordem`, `Produto (MarcaId, TamanhoId, Descricao)` e `ConfiguracaoEstoque.ProdutoId`.
-- Índices de consulta: `MovimentacoesEstoque (ProdutoId, Tipo)` e `MovimentacoesEstoque (DataHora)`.
-- `CHECK` mínimos: `Quantidade > 0`, `QuantidadeUnidades > 0`, `ValorCentavos IS NULL OR ValorCentavos >= 0`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo`.
+- Índices de consulta: `Produtos (MarcaId)`, `Produtos (TamanhoId)`, `MovimentacoesEstoque (ProdutoId, Tipo)` e `MovimentacoesEstoque (DataHora)`.
+- `CHECK` mínimos: `Ordem > 0` em `Tamanhos`, `UnidadesPorPacote BETWEEN 1 AND 200` em `Produtos`, `Quantidade > 0`, `QuantidadeUnidades > 0`, `ValorCentavos IS NULL OR ValorCentavos >= 0`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo`.
 - **DT-13:** enums persistidos como texto; datas em UTC; valores monetários em centavos (`long`); quantidades em `int`.
 
 ### 5.3 Saldo derivado
@@ -226,6 +232,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Exclusão física só é permitida quando não há dependências.
 - Produto inativo não recebe novas movimentações nem entra nos alertas; o Admin ainda pode corrigir o histórico.
 - Reativação é permitida a qualquer momento.
+- A auditoria é aplicada em `FraldaControlDbContext.SaveChanges`/`SaveChangesAsync` sobre entidades `IEntidadeAuditavel`, usando `TimeProvider` em UTC: `CriadoEm` e `AtualizadoEm` são preenchidos na inclusão, e apenas `AtualizadoEm` na alteração.
 
 ### 5.6 Migrations e evolução do schema
 
@@ -243,7 +250,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | Ambiente | Banco |
 |---|---|
 | Desenvolvimento | `src/FraldaControl.Web/fraldacontrol.dev.db` |
-| Testes | Arquivo temporário exclusivo por classe de teste |
+| Testes | Arquivo temporário exclusivo por fábrica de teste |
 | Produção | `Data Source=/home/data/fraldacontrol.db` |
 
 - Os arquivos `*.db`, `*.db-shm` e `*.db-wal` e a pasta `keys/` estão no `.gitignore`.
@@ -321,6 +328,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Em produção, sem stack trace na tela; página amigável e log detalhado no servidor.
 - O correlation ID é reaproveitado do cabeçalho da requisição quando válido ou gerado (Guid); aparece no log, na resposta e na página de erro como código de rastreio.
 - Rotas inexistentes respondem 404 com a página de erro mesmo para visitantes anônimos, sem redirecionar para o login.
+- A página de erro aceita reexecução de POST e ignora antiforgery, preservando o status original (ex.: 400 de validação CSRF ou de formulário) em vez de responder 405.
 - `Result` carrega código estável + mensagem, permitindo testes sem depender de texto.
 
 ## 8. Convenções de código e UI
@@ -346,7 +354,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - `Directory.Packages.props` centraliza as versões; `Directory.Build.props` aplica `nullable`, warnings como erro, analyzers e `ContinuousIntegrationBuild` no CI.
 - `global.json` fixa o SDK `10.0.405` com `rollForward: latestFeature`.
 - "Cultura invariável no build" significa build determinístico no CI; a aplicação em execução usa `pt-BR` (DT-28).
-- Os projetos de teste começam vazios na Fase 0, mas já participam de `dotnet test` no CI.
+- Código gerado em `Infrastructure/Persistence/Migrations/*.cs` é isento da regra CA1861 no `.editorconfig`.
+- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração.
+- Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, ambiente `Testing` e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada.
 
 **Domínio:**
 
@@ -362,12 +372,14 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Login/logout e redirecionamento para login.
 - Autorização por papel (Usuário não acessa cadastros/configurações/usuários).
 - CRUD de marca, tamanho e produto com unicidade.
+- Filtros, vínculos ativos/inativos e bloqueio de exclusão de marca/tamanho com produtos.
+- Auditoria em UTC (`CriadoEm`/`AtualizadoEm`).
 - Entrada em pacote com saldo correto.
 - Rejeição de saída que deixaria saldo negativo.
 - Edição/exclusão de movimentação com revalidação de saldo.
 - Dashboard com produto crítico.
 - Seed de tamanhos idempotente.
-- Banco isolado por classe de teste e removido ao final.
+- Banco isolado por fábrica de teste e removido ao final.
 
 **Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. UI sem testes automatizados no MVP.
 
@@ -394,7 +406,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 3. Garantir os papéis `Admin` e `Usuario`.
 4. Executar seed idempotente:
    - Admin inicial, se não houver usuário no papel `Admin` (credenciais obrigatórias).
-   - Tamanhos RN (1), P (2), M (3), G (4), XG (5) e `ConfiguracaoGlobal` entram na Fase 1.
+   - Tamanhos RN (1), P (2), M (3), G (4) e XG (5), por descrição, sem duplicar; se a ordem estiver ocupada por outro tamanho, registra aviso e pula o padrão.
+   - `ConfiguracaoGlobal` (mínimo 10 e ideal 30) entra na Fase 2.
 5. Iniciar o pipeline HTTP.
 
 - Seed não cria marcas nem produtos.
@@ -527,12 +540,14 @@ Fase concluída em 15/12/2026, com validação manual em `http` e `Release`.
 
 **Critérios de saída:**
 
-- [ ] Admin cria, edita, desativa e reativa marcas, tamanhos e produtos.
-- [ ] Nomes duplicados são rejeitados sem diferenciar maiúsculas.
-- [ ] Exclusão de marca/tamanho com produtos é bloqueada e oferece desativação.
-- [ ] Produto sem dependências pode ser excluído; a regra de bloqueio com movimentações será validada na Fase 2.
-- [ ] Seed de tamanhos é idempotente.
-- [ ] Usuário comum não acessa as telas de escrita.
+- [x] Admin cria, edita, desativa e reativa marcas, tamanhos e produtos.
+- [x] Nomes duplicados são rejeitados sem diferenciar maiúsculas.
+- [x] Exclusão de marca/tamanho com produtos é bloqueada e oferece desativação.
+- [x] Produto sem dependências pode ser excluído; a regra de bloqueio com movimentações será validada na Fase 2.
+- [x] Seed de tamanhos é idempotente.
+- [x] Usuário comum não acessa as telas de escrita.
+
+Fase concluída em 16/12/2026, com build e testes de domínio e integração verdes em `Release`.
 
 ### 12.4 Fase 2 — Estoque e dashboard
 

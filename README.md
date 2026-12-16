@@ -2,7 +2,7 @@
 
 Aplicação web para uma única família controlar o estoque de fraldas de bebê. O planejamento de produto e as decisões técnicas ficam em [`docs/`](docs).
 
-**Status:** Fase 0 (Fundação) concluída; Fase 1 (Cadastros) é a próxima.
+**Status:** Fases 0 (Fundação) e 1 (Cadastros) concluídas; Fase 2 (Estoque) é a próxima.
 
 ## Requisitos
 
@@ -58,4 +58,4 @@ tests/
 
 ## Fases
 
-O roadmap técnico está na seção 12 de [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md). A Fase 0 entrega solução, banco, Identity, layout base, health check e CI; cadastros, estoque, configuração e produção vêm nas fases seguintes.
+O roadmap técnico está na seção 12 de [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md). As Fases 0 e 1 entregam a fundação técnica, o login e os cadastros de marcas, tamanhos e produtos; estoque, configuração e produção vêm nas fases seguintes.
