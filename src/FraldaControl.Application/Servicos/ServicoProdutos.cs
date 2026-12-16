@@ -11,17 +11,20 @@ public sealed class ServicoProdutos
     private readonly IProdutoRepositorio _produtos;
     private readonly IMarcaRepositorio _marcas;
     private readonly ITamanhoRepositorio _tamanhos;
+    private readonly IMovimentacaoRepositorio _movimentacoes;
     private readonly IUnidadeDeTrabalho _unidadeDeTrabalho;
 
     public ServicoProdutos(
         IProdutoRepositorio produtos,
         IMarcaRepositorio marcas,
         ITamanhoRepositorio tamanhos,
+        IMovimentacaoRepositorio movimentacoes,
         IUnidadeDeTrabalho unidadeDeTrabalho)
     {
         _produtos = produtos;
         _marcas = marcas;
         _tamanhos = tamanhos;
+        _movimentacoes = movimentacoes;
         _unidadeDeTrabalho = unidadeDeTrabalho;
     }
 
@@ -174,8 +177,14 @@ public sealed class ServicoProdutos
             return NaoEncontrado();
         }
 
-        // A verificação de movimentações e de configuração de estoque entra na
-        // Fase 2, quando essas dependências passarem a existir.
+        if (await _movimentacoes.ExisteParaProdutoAsync(id, cancellationToken))
+        {
+            return Result.Falha(
+                CodigosErro.ProdutoEmUso,
+                "O produto possui movimentações de estoque e não pode ser excluído. "
+                + "Desative-o para removê-lo das operações ativas.");
+        }
+
         _produtos.Remover(produto);
         await _unidadeDeTrabalho.SalvarAlteracoesAsync(cancellationToken);
 

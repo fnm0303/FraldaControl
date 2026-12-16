@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FraldaControl.IntegrationTests.Infraestrutura;
 
@@ -17,9 +19,11 @@ public sealed class FabricaAplicacao : WebApplicationFactory<Program>
     public const string SenhaAdmin = "SenhaTeste123";
 
     private readonly string _diretorio;
+    private readonly Action<IServiceCollection>? _configurarServicos;
 
-    public FabricaAplicacao()
+    public FabricaAplicacao(Action<IServiceCollection>? configurarServicos = null)
     {
+        _configurarServicos = configurarServicos;
         _diretorio = Path.Combine(Path.GetTempPath(), "fraldacontrol-testes", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_diretorio);
 
@@ -52,6 +56,11 @@ public sealed class FabricaAplicacao : WebApplicationFactory<Program>
         }
 
         builder.ConfigureAppConfiguration((_, construtor) => construtor.AddInMemoryCollection(configuracao));
+
+        if (_configurarServicos is not null)
+        {
+            builder.ConfigureTestServices(_configurarServicos);
+        }
     }
 
     protected override void Dispose(bool disposing)

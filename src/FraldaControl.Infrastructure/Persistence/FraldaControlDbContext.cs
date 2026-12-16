@@ -23,6 +23,10 @@ public class FraldaControlDbContext : IdentityDbContext<ApplicationUser, Applica
 
     public DbSet<Produto> Produtos => Set<Produto>();
 
+    public DbSet<MovimentacaoEstoque> MovimentacoesEstoque => Set<MovimentacaoEstoque>();
+
+    public DbSet<ConfiguracaoGlobal> ConfiguracoesGlobais => Set<ConfiguracaoGlobal>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -54,6 +58,14 @@ public class FraldaControlDbContext : IdentityDbContext<ApplicationUser, Applica
                 entrada.Property(entidade => entidade.AtualizadoEm).CurrentValue = agora;
             }
             else if (entrada.State == EntityState.Modified)
+            {
+                entrada.Property(entidade => entidade.AtualizadoEm).CurrentValue = agora;
+            }
+        }
+
+        foreach (var entrada in ChangeTracker.Entries<IEntidadeAtualizavel>())
+        {
+            if (entrada.State is EntityState.Added or EntityState.Modified)
             {
                 entrada.Property(entidade => entidade.AtualizadoEm).CurrentValue = agora;
             }

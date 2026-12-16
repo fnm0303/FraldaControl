@@ -17,6 +17,30 @@ namespace FraldaControl.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("FraldaControl.Domain.Entidades.ConfiguracaoGlobal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EstoqueIdealPadrao")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EstoqueMinimoPadrao")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ConfiguracoesGlobais", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConfiguracoesGlobais_EstoqueIdealPadrao", "\"EstoqueIdealPadrao\" >= \"EstoqueMinimoPadrao\"");
+
+                            t.HasCheckConstraint("CK_ConfiguracoesGlobais_EstoqueMinimoPadrao", "\"EstoqueMinimoPadrao\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("FraldaControl.Domain.Entidades.Marca", b =>
                 {
                     b.Property<Guid>("Id")
@@ -46,6 +70,70 @@ namespace FraldaControl.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Marcas", (string)null);
+                });
+
+            modelBuilder.Entity("FraldaControl.Domain.Entidades.MovimentacaoEstoque", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DataHora")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Embalagem")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProdutoId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Quantidade")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("QuantidadeUnidades")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("RegistradoPorUsuarioId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ValorCentavos")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DataHora");
+
+                    b.HasIndex("RegistradoPorUsuarioId");
+
+                    b.HasIndex("Tipo");
+
+                    b.HasIndex("ProdutoId", "DataHora");
+
+                    b.ToTable("MovimentacoesEstoque", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MovimentacoesEstoque_Quantidade", "\"Quantidade\" > 0");
+
+                            t.HasCheckConstraint("CK_MovimentacoesEstoque_QuantidadeUnidades", "\"QuantidadeUnidades\" > 0");
+
+                            t.HasCheckConstraint("CK_MovimentacoesEstoque_ValorCentavos", "\"ValorCentavos\" IS NULL OR \"ValorCentavos\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("FraldaControl.Domain.Entidades.Produto", b =>
@@ -338,6 +426,21 @@ namespace FraldaControl.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("FraldaControl.Domain.Entidades.MovimentacaoEstoque", b =>
+                {
+                    b.HasOne("FraldaControl.Domain.Entidades.Produto", null)
+                        .WithMany()
+                        .HasForeignKey("ProdutoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FraldaControl.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RegistradoPorUsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FraldaControl.Domain.Entidades.Produto", b =>

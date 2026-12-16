@@ -23,8 +23,11 @@ PreparacaoBanco.GarantirDiretorioDoBanco(connectionString);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
 
-builder.Services.AddDbContext<FraldaControlDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddDbContext<FraldaControlDbContext>(options => options
+    .UseSqlite(connectionString)
+    .AddInterceptors(new SqliteBusyTimeoutInterceptor()));
 builder.Services.AddScoped<IAutenticacaoService, AutenticacaoService>();
+builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AdicionarIdentityFraldaControl();
 builder.Services.AdicionarPersistenciaFraldaControl();
 

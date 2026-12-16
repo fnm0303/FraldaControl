@@ -35,6 +35,7 @@ public static class SemeadorInicial
         var gerenciadorUsuarios = provedor.GetRequiredService<UserManager<ApplicationUser>>();
 
         await SemearTamanhosAsync(banco, logger, cancellationToken);
+        await SemearConfiguracaoGlobalAsync(banco, logger, cancellationToken);
 
         foreach (var papel in new[] { Papeis.Admin, Papeis.Usuario })
         {
@@ -130,6 +131,24 @@ public static class SemeadorInicial
             await banco.SaveChangesAsync(cancellationToken);
             logger.LogInformation("Seed: {Quantidade} tamanho(s) padrão criado(s).", adicionados);
         }
+    }
+
+    private static async Task SemearConfiguracaoGlobalAsync(
+        FraldaControlDbContext banco,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var existe = await banco.ConfiguracoesGlobais
+            .AnyAsync(configuracao => configuracao.Id == ConfiguracaoGlobal.IdFixo, cancellationToken);
+
+        if (existe)
+        {
+            return;
+        }
+
+        banco.ConfiguracoesGlobais.Add(new ConfiguracaoGlobal());
+        await banco.SaveChangesAsync(cancellationToken);
+        logger.LogInformation("Seed: configuração global de estoque criada com os padrões 20/50.");
     }
 
     private static string DescreverErros(IdentityResult resultado)
