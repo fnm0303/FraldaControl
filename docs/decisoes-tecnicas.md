@@ -1,7 +1,7 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.2  
+**Versão:** 1.3  
 **Data:** 16/12/2026  
 **Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
 
@@ -21,6 +21,7 @@
 | 1.0 | 10/12/2026 | Versão inicial das decisões técnicas. |
 | 1.1 | 15/12/2026 | Ferramentas de qualidade (DT-36), fronteira do Identity (DT-37), erros/health/correlation (DT-38) e solução `.slnx` (DT-39), definidas na implementação da Fase 0. |
 | 1.2 | 16/12/2026 | Fase 1 (Cadastros) concluída: estrutura da solução, mapeamento EF, auditoria, harness de integração, seed de tamanhos e critérios de saída atualizados. |
+| 1.3 | 16/12/2026 | Fase 2 (Estoque) concluída: padrões globais 20/50, fuso fixo `America/Sao_Paulo`, permissões e dashboard confirmados, mapeamento EF, concorrência/retry, seed, testes Web e critérios de saída atualizados. |
 
 ## 2. Princípios técnicos
 
@@ -100,6 +101,8 @@ src/
   FraldaControl.Domain/
     Comum/
     Entidades/
+    Enums/
+    Servicos/
   FraldaControl.Application/
     Abstractions/
       Persistencia/
@@ -115,6 +118,7 @@ src/
       Repositorios/
       Seed/
   FraldaControl.Web/
+    Apresentacao/
     Configuracao/
     Controllers/
     Identity/
@@ -126,13 +130,19 @@ src/
     appsettings.json
 tests/
   FraldaControl.Domain.Tests/
+    Entidades/
+    Servicos/
   FraldaControl.IntegrationTests/
+    Cadastros/
+    Estoque/
+    Infraestrutura/
+    Web/
 docs/
   planejamento-produto.md
   decisoes-tecnicas.md
 ```
 
-- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação (DTOs e serviços), repositórios EF e seed com os cadastros; enums e serviços de estoque entram na Fase 2.
+- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação, repositórios EF e seed com os cadastros. A Fase 2 acrescentou enums e `AvaliadorEstoque` no domínio, DTOs e serviços de estoque na aplicação, repositórios de estoque, executor transacional e interceptor SQLite na infraestrutura, e o helper `ApresentacaoEstoque`, controllers/views de movimentações e testes Web na Web.
 - `Infrastructure/Identity` implementa o Identity e é acessado pela Web apenas por `IAutenticacaoService` (DT-37).
 
 ### 4.4 Fluxo de uma requisição
@@ -193,8 +203,10 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - `FraldaControlDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>`.
 - Unicidades: `Marca.Nome`, `Tamanho.Descricao`, `Tamanho.Ordem`, `Produto (MarcaId, TamanhoId, Descricao)` e `ConfiguracaoEstoque.ProdutoId`.
-- Índices de consulta: `Produtos (MarcaId)`, `Produtos (TamanhoId)`, `MovimentacoesEstoque (ProdutoId, Tipo)` e `MovimentacoesEstoque (DataHora)`.
-- `CHECK` mínimos: `Ordem > 0` em `Tamanhos`, `UnidadesPorPacote BETWEEN 1 AND 200` em `Produtos`, `Quantidade > 0`, `QuantidadeUnidades > 0`, `ValorCentavos IS NULL OR ValorCentavos >= 0`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo`.
+- Índices de consulta: `Produtos (MarcaId)`, `Produtos (TamanhoId)`, `MovimentacoesEstoque (ProdutoId, DataHora)`, `MovimentacoesEstoque (DataHora)`, `MovimentacoesEstoque (Tipo)` e `MovimentacoesEstoque (RegistradoPorUsuarioId)`.
+- `CHECK` mínimos: `Ordem > 0` em `Tamanhos`, `UnidadesPorPacote BETWEEN 1 AND 200` em `Produtos`, `Quantidade > 0`, `QuantidadeUnidades > 0` e `ValorCentavos IS NULL OR ValorCentavos >= 0` em `MovimentacoesEstoque`, `EstoqueMinimoPadrao >= 0` e `EstoqueIdealPadrao >= EstoqueMinimoPadrao` em `ConfiguracoesGlobais`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo` em `ConfiguracoesEstoque`.
+- `MovimentacoesEstoque` tem FKs `Restrict` para `Produtos` e `ApplicationUser`; `DataHora` é convertida para UTC no SQLite (grava `UtcDateTime` e reconstrói `DateTimeOffset` com offset zero).
+- `ConfiguracaoGlobal` é uma linha única com `Id` fixo `11111111-1111-1111-1111-111111111111` e `ValueGeneratedNever()` (DT-16).
 - **DT-13:** enums persistidos como texto; datas em UTC; valores monetários em centavos (`long`); quantidades em `int`.
 
 ### 5.3 Saldo derivado
@@ -205,6 +217,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Consulta base: `SUM(CASE WHEN Tipo = 'Entrada' THEN QuantidadeUnidades ELSE -QuantidadeUnidades END)` agrupada por `ProdutoId`.
 - Dashboard e listagens usam projeções `AsNoTracking` com o saldo já agregado, evitando N+1.
+- Pacotes fechados e unidades avulsas são derivados na aplicação (`saldo / UnidadesPorPacote` e `saldo % UnidadesPorPacote`); o fator usado é o atual do produto, enquanto o histórico preserva o snapshot de `QuantidadeUnidades`.
+- Situação (crítico, atenção, OK) é avaliada apenas para produtos ativos com os padrões globais vigentes; produtos inativos ficam sem situação e fora dos alertas.
+- O total geral do dashboard soma os saldos positivos de **todos** os produtos, inclusive inativos; os contadores de crítico/atenção e a lista "Precisa repor" consideram apenas produtos ativos.
 - Se o volume crescer, avaliar tabela de saldo com recálculo — fora do MVP.
 
 ### 5.4 Concorrência e integridade
@@ -215,9 +230,12 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | | Journal padrão do SQLite; sem WAL em `/home` na Azure | WAL não é confiável em filesystem de rede |
 | | Uma única instância do App Service | SQLite não suporta escrita concorrente entre instâncias |
 
-- A validação de saldo e a gravação ocorrem na mesma transação.
-- Em edição/exclusão, o saldo resultante é recalculado considerando o efeito antigo e o novo.
-- Falha de lock (`SQLITE_BUSY`) é tratada com retry limitado e mensagem amigável.
+- A validação de saldo e a gravação ocorrem na mesma transação, executada por `ExecutorEscritaEstoque` sob um `SemaphoreSlim(1, 1)` singleton compartilhado no processo.
+- Em falha de negócio (`Result` sem sucesso) ou exceção, a transação é revertida e o `ChangeTracker` é limpo, preservando os dados originais.
+- Em edição/exclusão, o saldo resultante é recalculado considerando o efeito antigo e o novo. A edição pode trocar o produto: a origem é validada para não ficar negativa, o destino precisa estar ativo e o produto atual pode permanecer mesmo inativo.
+- Excluir uma entrada é bloqueado se o saldo resultante ficar negativo; excluir uma saída sempre é permitido.
+- Falha de lock (`SQLITE_BUSY`/`SQLITE_LOCKED`, códigos 5 e 6) é tratada com até 3 tentativas e espera crescente (100 ms, 200 ms), retornando `CodigosErro.BancoOcupado` com mensagem amigável.
+- `SqliteBusyTimeoutInterceptor` aplica `PRAGMA busy_timeout = 5000` em cada conexão SQLite.
 - O EF Core 10 cria bancos SQLite em WAL por padrão; a inicialização executa `PRAGMA journal_mode = 'delete'` após as migrations para manter o journal padrão na Azure.
 - Scale-out permanece bloqueado enquanto o banco for SQLite. Migração para Azure SQL é o caminho de saída (DT-35).
 
@@ -231,8 +249,11 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Exclusão física só é permitida quando não há dependências.
 - Produto inativo não recebe novas movimentações nem entra nos alertas; o Admin ainda pode corrigir o histórico.
+- Produto com movimentações não pode ser excluído (`CodigosErro.ProdutoEmUso`); a UI oculta a exclusão e orienta a desativar, e o POST direto continua bloqueado.
 - Reativação é permitida a qualquer momento.
-- A auditoria é aplicada em `FraldaControlDbContext.SaveChanges`/`SaveChangesAsync` sobre entidades `IEntidadeAuditavel`, usando `TimeProvider` em UTC: `CriadoEm` e `AtualizadoEm` são preenchidos na inclusão, e apenas `AtualizadoEm` na alteração.
+- O snapshot `QuantidadeUnidades` é preservado quando a edição altera apenas data/hora, valor ou motivo; é recalculado com o `UnidadesPorPacote` atual do produto quando muda produto, embalagem ou quantidade.
+- O motivo é normalizado (trim; vazio vira nulo) e limitado a 200 caracteres; valor é opcional, não negativo e persistido em centavos com arredondamento `AwayFromZero`.
+- A auditoria é aplicada em `FraldaControlDbContext.SaveChanges`/`SaveChangesAsync` sobre entidades `IEntidadeAuditavel`, usando `TimeProvider` em UTC: `CriadoEm` e `AtualizadoEm` são preenchidos na inclusão, e apenas `AtualizadoEm` na alteração. Em `MovimentacaoEstoque`, o usuário responsável é obtido via `ICurrentUserService` (claim `NameIdentifier`) e obrigatório na criação.
 
 ### 5.6 Migrations e evolução do schema
 
@@ -300,7 +321,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | Configurações de estoque (globais e por produto) | Sim | Não |
 | Gestão de usuários | Sim | Não |
 
-- Permissão para o Usuário editar/excluir as próprias movimentações permanece em aberto (ver planejamento de produto, seção 12).
+- Permissão para o Usuário editar/excluir as próprias movimentações permanece em aberto (ver planejamento de produto, seção 12); na Fase 2, criação liberada a ambos e edição/exclusão restritas ao Admin, com ações administrativas ocultas na UI para o Usuário.
+- As rotas de movimentação seguem `{id:guid}` em edição/exclusão; o formulário recebe data/hora e valor como texto e os converte no controller antes de chamar a aplicação.
 
 ### 6.4 Proteção da aplicação
 
@@ -324,6 +346,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Validação client-side é conveniência, nunca a única barreira.
 - Mensagens de negócio em pt-BR, orientadas à ação (ex.: "Estoque insuficiente: disponível 12, solicitado 20.").
+- Nesta fase, o controller de movimentações mapeia códigos de erro de estoque para os campos do formulário (`ProdutoId` para produto inexistente/inativo, `DataHora` para data futura, `Quantidade` para estoque insuficiente) e usa `TempData` para mensagens de sucesso/erro após redirecionamento.
 - Respostas: 400 para validação, 403 para acesso negado, 404 para não encontrado e 500 para erro inesperado.
 - Em produção, sem stack trace na tela; página amigável e log detalhado no servidor.
 - O correlation ID é reaproveitado do cabeçalho da requisição quando válido ou gerado (Guid); aparece no log, na resposta e na página de erro como código de rastreio.
@@ -341,6 +364,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Identificadores de código em português sem acentos; `nullable` habilitado; `async/await` em toda I/O; `CancellationToken` nos casos de uso.
 - Entidades de domínio não são expostas diretamente às Views; usar ViewModels.
 - Entrada monetária em reais no formulário, convertida para centavos na aplicação e formatada na saída.
+- `ApresentacaoEstoque` centraliza o fuso fixo `America/Sao_Paulo` (com fallback para Windows), a conversão local ↔ UTC, a formatação de datas (`dd/MM/yyyy HH:mm`), moeda (`R$`), quantidades (`2 pacotes (60 un.)`), saldo (`2 pacotes fechados + 12 unidades avulsas`) e badges, além do parsing tolerante de data/hora e valor (`59,90` ou `59.90`).
+- O filtro de período de movimentações usa datas locais na UI, convertendo o início do dia local para UTC e o fim para o início do dia seguinte (fim exclusivo).
+- Produto inativo aparece desabilitado no select de movimentação, exceto o produto atual durante a edição, que pode permanecer selecionado; trocar para um produto inativo é rejeitado.
 - Sem framework JavaScript de SPA; JavaScript apenas para melhorias pontuais.
 - Tabelas responsivas com rolagem horizontal em telas pequenas; formulários em coluna única.
 
@@ -355,33 +381,38 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - `global.json` fixa o SDK `10.0.405` com `rollForward: latestFeature`.
 - "Cultura invariável no build" significa build determinístico no CI; a aplicação em execução usa `pt-BR` (DT-28).
 - Código gerado em `Infrastructure/Persistence/Migrations/*.cs` é isento da regra CA1861 no `.editorconfig`.
-- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração.
+- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração; a Fase 2 acrescentou domínio de estoque, integração transacional e testes Web via HTTP.
 - Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, ambiente `Testing` e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada.
+- Os testes Web usam `HttpTestes` (cliente sem redirecionamento automático, extração de token antiforgery e decodificação de HTML) e `WebEstoqueHelper` para semear movimentações; casos de integração de estoque usam `EstoqueHelper` e `UsuarioAtualTeste`.
 
 **Domínio:**
 
 - Saldo com entradas e saídas.
-- Conversão pacote → unidades e snapshot.
-- Status de estoque nos limites exatos.
+- Conversão pacote → unidades e snapshot, incluindo preservação/recomposição na edição.
+- Status de estoque nos limites exatos (crítico, atenção, OK).
 - Saída maior que o saldo, data futura, quantidade e valor inválidos.
 - Regras de exclusão e desativação.
-- Configuração mínimo/ideal, incluindo mínimo > ideal.
+- Configuração mínimo/ideal, incluindo mínimo > ideal, e padrões globais 20/50.
 
 **Integração:**
 
 - Login/logout e redirecionamento para login.
-- Autorização por papel (Usuário não acessa cadastros/configurações/usuários).
+- Autorização por papel (Usuário não acessa cadastros/configurações/usuários nem edição/exclusão de movimentações).
 - CRUD de marca, tamanho e produto com unicidade.
 - Filtros, vínculos ativos/inativos e bloqueio de exclusão de marca/tamanho com produtos.
 - Auditoria em UTC (`CriadoEm`/`AtualizadoEm`).
-- Entrada em pacote com saldo correto.
-- Rejeição de saída que deixaria saldo negativo.
-- Edição/exclusão de movimentação com revalidação de saldo.
-- Dashboard com produto crítico.
-- Seed de tamanhos idempotente.
+- Entrada em pacote com saldo correto e snapshot.
+- Rejeição de saída que deixaria saldo negativo, com a mensagem exata de estoque insuficiente.
+- Edição/exclusão de movimentação com revalidação de saldo, rollback em falha e troca de produto validando origem/destino.
+- Concorrência: duas saídas simultâneas não deixam saldo negativo; conexões aplicam `busy_timeout = 5000`.
+- Dashboard com total de saldos positivos de todos os produtos, alertas apenas de ativos, ordenação de "Precisa repor" e últimas 10 movimentações.
+- Listagem de movimentações com filtros por produto, tipo, período e usuário e paginação de 50 itens.
+- Seed de tamanhos e `ConfiguracaoGlobal` idempotentes, sem sobrescrever valores existentes.
+- Bloqueio de exclusão de produto com movimentações e preservação do snapshot ao alterar `UnidadesPorPacote`.
+- Testes Web de dashboard, produtos, movimentações (permissões, CRUD, filtros, paginação, fuso, valores, saldo insuficiente, produto inativo e antiforgery).
 - Banco isolado por fábrica de teste e removido ao final.
 
-**Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. UI sem testes automatizados no MVP.
+**Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. Sem testes E2E de navegador no MVP; os fluxos Web são cobertos por testes de integração HTTP com `WebApplicationFactory`.
 
 ## 10. Configuração e bootstrap
 
@@ -407,7 +438,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 4. Executar seed idempotente:
    - Admin inicial, se não houver usuário no papel `Admin` (credenciais obrigatórias).
    - Tamanhos RN (1), P (2), M (3), G (4) e XG (5), por descrição, sem duplicar; se a ordem estiver ocupada por outro tamanho, registra aviso e pula o padrão.
-   - `ConfiguracaoGlobal` (mínimo 10 e ideal 30) entra na Fase 2.
+   - `ConfiguracaoGlobal` (mínimo 20 e ideal 50) criada de forma idempotente pelo `Id` fixo, sem sobrescrever valores existentes e mesmo quando já existe um Admin.
 5. Iniciar o pipeline HTTP.
 
 - Seed não cria marcas nem produtos.
@@ -496,7 +527,7 @@ flowchart LR
 |---|---|
 | 0 | DT-01, DT-02, DT-03, DT-08, DT-17, DT-18, DT-19, DT-20, DT-21, DT-22, DT-24, DT-25, DT-36, DT-37, DT-38, DT-39 |
 | 1 | DT-09, DT-10, DT-13, DT-14, DT-15, DT-23, DT-26, DT-27, DT-28, DT-29, DT-30 |
-| 2 | DT-11, DT-12, DT-16, DT-26, DT-27, DT-30 |
+| 2 | DT-11, DT-12, DT-13, DT-15, DT-16, DT-26, DT-27, DT-28, DT-30 |
 | 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25 |
 | 4 | DT-25, DT-31, DT-32, DT-33, DT-34 |
 
@@ -555,24 +586,28 @@ Fase concluída em 16/12/2026, com build e testes de domínio e integração ver
 
 **Entregas:**
 
-- Entidade `MovimentacaoEstoque`, enums de tipo e embalagem, conversão pacote → unidades e snapshot de `QuantidadeUnidades`, com testes.
-- `ConfiguracaoGlobal` com padrões mínimo 10 e ideal 30, semeada na inicialização.
-- Serviços de consulta de saldo com projeção agrupada, sem coluna materializada.
-- Casos de uso de criação, edição e exclusão de movimentações com transação, serialização por `SemaphoreSlim`, retry em `SQLITE_BUSY` e validação de saldo negativo.
-- Listagem de movimentações com filtros e paginação, formulário de criação/edição e ações rápidas de entrada/saída.
-- Dashboard com cards, lista "Precisa repor" e últimas movimentações, usando os padrões globais de estoque.
-- Testes de integração: conversão de pacote, saída acima do saldo, edição/exclusão com revalidação e destaque de produto crítico.
+- Entidade `MovimentacaoEstoque`, enums de tipo, embalagem e situação, conversão pacote → unidades, snapshot de `QuantidadeUnidades` (preservado na edição quando só data/valor/motivo mudam) e `AvaliadorEstoque`, com testes unitários.
+- `ConfiguracaoGlobal` com padrões mínimo 20 e ideal 50, `Id` fixo e seed idempotente na inicialização.
+- Serviços de consulta de saldo com projeção agrupada, sem coluna materializada, pacotes fechados/unidades avulsas, situação por produto (apenas ativos) e filtro por situação.
+- Casos de uso de criação, edição e exclusão de movimentações com transação, serialização por `SemaphoreSlim`, retry em `SQLITE_BUSY`/`SQLITE_LOCKED`, `busy_timeout = 5000`, validação de saldo negativo e bloqueio de produto inativo na criação. Na edição, é permitido trocar o produto (destino ativo; produto atual inativo pode permanecer).
+- Listagem de movimentações paginada (50 por página) com filtros por produto, tipo, período e usuário, formulário de criação/edição, ações rápidas de entrada/saída e histórico no detalhe do produto.
+- Dashboard com cards (total geral de saldos positivos de todos os produtos, ativos, críticos e atenção apenas de ativos), lista "Precisa repor" (ativos, ordenados por saldo − mínimo), últimas 10 movimentações e ações rápidas, usando os padrões globais 20/50.
+- Telas de produtos com saldo, pacotes/avulsos, mínimo/ideal, situação, filtro por situação, ações rápidas e exclusão condicionada a `!PossuiMovimentacoes`; o POST direto também retorna `ProdutoEmUso` e orienta a desativação.
+- Fuso fixo `America/Sao_Paulo` na apresentação e nos formulários, com persistência em UTC e filtro de período por datas locais (início inclusivo, fim exclusivo).
+- Testes de domínio e integração: conversão de pacote, saída acima do saldo com mensagem exata, edição/exclusão com revalidação, troca de produto, concorrência, seed, dashboard, filtros/paginação e fluxos Web de permissões, formulários e bloqueios.
 
 **Critérios de saída:**
 
-- [ ] Entrada em pacote gera o saldo correto em unidades.
-- [ ] Saída maior que o saldo é rejeitada com mensagem clara.
-- [ ] Edição e exclusão de movimentação nunca deixam saldo negativo.
-- [ ] Produto com movimentações não pode ser excluído; a UI oferece desativação.
-- [ ] Dashboard exibe saldo, pacotes fechados/avulsos e status (OK, atenção, crítico).
-- [ ] Alertas usam os padrões globais enquanto a configuração por produto não existe.
+- [x] Entrada em pacote gera o saldo correto em unidades.
+- [x] Saída maior que o saldo é rejeitada com mensagem clara.
+- [x] Edição e exclusão de movimentação nunca deixam saldo negativo.
+- [x] Produto com movimentações não pode ser excluído; a UI oferece desativação.
+- [x] Dashboard exibe saldo, pacotes fechados/avulsos e status (OK, atenção, crítico).
+- [x] Alertas usam os padrões globais enquanto a configuração por produto não existe.
 
-> A configuração específica por produto entra na Fase 3. Na Fase 2, o mínimo e o ideal globais já permitem validar todo o fluxo de alertas.
+Fase concluída em 16/12/2026, com build e testes de domínio, integração e Web verdes em `Release`.
+
+> Decisões confirmadas na Fase 2: fuso fixo `America/Sao_Paulo` (UTC no banco); matriz de permissões mantida (Admin e Usuário criam movimentações; somente Admin edita/exclui); dashboard soma saldos positivos de todos os produtos, inclusive inativos, enquanto alertas e contadores consideram apenas ativos; padrões globais 20/50; configuração por produto entra na Fase 3 e consumo diário/"dias restantes" ficam no Pós-MVP.
 
 ### 12.5 Fase 3 — Configuração e acesso
 
@@ -701,10 +736,9 @@ Itens ainda não fechados, com sugestão registrada:
 
 1. **Botão "Baixar backup" no MVP:** implementar exportação via `VACUUM INTO` para o Admin? Sugestão: sim, além da cópia externa.
 2. **Domínio personalizado e restrição de rede:** usar `*.azurewebsites.net` no MVP e, se necessário, Access Restrictions por IP.
-3. **Fuso horário:** confirmar `America/Sao_Paulo` fixo para toda a família.
-4. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
-5. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
-6. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
+3. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
+4. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
+5. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
 
 ## 16. Referências
 

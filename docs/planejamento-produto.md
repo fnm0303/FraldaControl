@@ -1,8 +1,8 @@
 # FraldaControl — Planejamento de Produto
 
 **Status:** rascunho aprovado na entrevista inicial  
-**Versão:** 1.1  
-**Data:** 10/12/2026  
+**Versão:** 1.2  
+**Data:** 16/12/2026  
 **Responsável:** Felipe  
 **Documento técnico:** [decisoes-tecnicas.md](decisoes-tecnicas.md) — fonte única das decisões de stack, arquitetura, persistência, segurança, testes e deploy
 
@@ -163,8 +163,8 @@ O controle de fraldas costuma ser feito "de cabeça" ou em anotações soltas. I
 | Campo | Tipo | Regras |
 |---|---|---|
 | Id | Guid | PK fixo conhecido (linha única) |
-| EstoqueMinimoPadrao | int | Default `10`, `>= 0` |
-| EstoqueIdealPadrao | int | Default `30`, `>= EstoqueMinimoPadrao` |
+| EstoqueMinimoPadrao | int | Default `20`, `>= 0` |
+| EstoqueIdealPadrao | int | Default `50`, `>= EstoqueMinimoPadrao` |
 | AtualizadoEm | datetime | UTC |
 
 - Editável pelo Admin na tela de configurações.
@@ -455,4 +455,4 @@ Pontos de produto a confirmar durante a implementação, com sugestão registrad
 2. **Usuário pode ver valores em R$?** Sugestão: sim, sem relatórios financeiros no MVP.
 3. **"Estoque ideal" como gatilho de atenção:** confirmar que a faixa entre mínimo e ideal é apenas aviso, sem bloquear operações.
 
-As pendências técnicas (backup, domínio/rede, fuso horário, Azure SQL e retenção de logs) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
+As pendências técnicas (backup, domínio/rede, Azure SQL e retenção de logs) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
