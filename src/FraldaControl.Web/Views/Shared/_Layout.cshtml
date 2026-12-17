@@ -40,6 +40,12 @@
                             <li class="nav-item">
                                 <a class="nav-link text-dark" asp-controller="Tamanhos" asp-action="Index">Tamanhos</a>
                             </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Configuracoes" asp-action="Index">Configurações</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Usuarios" asp-action="Index">Usuários</a>
+                            </li>
                         }
                     </ul>
                     <ul class="navbar-nav align-items-sm-center">
@@ -47,6 +53,9 @@
                         {
                             <li class="nav-item me-sm-3">
                                 <span class="navbar-text">@User.Identity.Name</span>
+                            </li>
+                            <li class="nav-item me-sm-3">
+                                <a class="nav-link text-dark" asp-controller="Conta" asp-action="AlterarSenha">Alterar senha</a>
                             </li>
                             <li class="nav-item">
                                 <form asp-controller="Conta" asp-action="Logout" method="post">

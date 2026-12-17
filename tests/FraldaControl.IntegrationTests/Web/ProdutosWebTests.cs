@@ -464,7 +464,10 @@ public class ProdutosWebTests
         Assert.DoesNotContain("/excluir", htmlLista, StringComparison.Ordinal);
 
         var htmlDetalhes = await ObterHtmlAsync(cliente, $"/produtos/{produtoId}");
-        Assert.Contains("Produto com movimentações: não pode ser excluído", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains(
+            "Produto com movimentações ou configuração de estoque: não pode ser excluído",
+            htmlDetalhes,
+            StringComparison.Ordinal);
         Assert.DoesNotContain("/excluir", htmlDetalhes, StringComparison.Ordinal);
 
         var token = await HttpTestes.ObterTokenAsync(cliente, "/produtos");

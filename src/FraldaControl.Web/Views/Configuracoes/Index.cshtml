@@ -1,0 +1,125 @@
+@model ConfiguracoesViewModel
+@{
+    ViewData["Title"] = "Configurações";
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Configurações</h1>
+        <p class="text-muted mb-0">Padrões globais de estoque e configurações específicas por produto.</p>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <h2 class="h5 mb-1">Padrões globais</h2>
+        <p class="text-muted small mb-3">
+            Produtos sem configuração própria usam estes limites. O mínimo indica quando o estoque
+            fica crítico e o ideal indica quando entra em atenção.
+        </p>
+
+        <form asp-action="AtualizarGlobal" method="post">
+            <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-sm-4">
+                    <label asp-for="EstoqueMinimoPadrao" class="form-label"></label>
+                    <input asp-for="EstoqueMinimoPadrao" class="form-control" min="0" />
+                    <span asp-validation-for="EstoqueMinimoPadrao" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-sm-4">
+                    <label asp-for="EstoqueIdealPadrao" class="form-label"></label>
+                    <input asp-for="EstoqueIdealPadrao" class="form-control" min="0" />
+                    <span asp-validation-for="EstoqueIdealPadrao" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-sm-4">
+                    <button type="submit" class="btn btn-primary">Salvar padrões</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h2 class="h5 mb-1">Configurações por produto</h2>
+        <p class="text-muted small mb-3">
+            Produtos sem configuração própria aparecem usando os padrões globais
+            (@Model.EstoqueMinimoPadrao / @Model.EstoqueIdealPadrao).
+        </p>
+
+        @if (Model.Produtos.Count == 0)
+        {
+            <div class="alert alert-info mb-0">Nenhum produto cadastrado.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-striped align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Produto</th>
+                            <th>Mín. / ideal efetivos</th>
+                            <th>Origem</th>
+                            <th>Status</th>
+                            <th class="text-end">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var produto in Model.Produtos)
+                        {
+                            <tr>
+                                <td>
+                                    <div>@produto.Descricao</div>
+                                    <div class="text-muted small">@produto.MarcaNome &middot; @produto.TamanhoDescricao</div>
+                                </td>
+                                <td>@produto.EstoqueMinimoEfetivo / @produto.EstoqueIdealEfetivo</td>
+                                <td>
+                                    @if (produto.PossuiConfiguracao)
+                                    {
+                                        <span class="badge text-bg-primary">Configuração própria</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-secondary">Padrão global</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (produto.Ativo)
+                                    {
+                                        <span class="badge text-bg-success">Ativo</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-secondary">Inativo</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                        <a asp-action="Produto" asp-route-id="@produto.ProdutoId"
+                                           class="btn btn-sm btn-outline-primary">
+                                            @(produto.PossuiConfiguracao ? "Editar" : "Configurar")
+                                        </a>
+
+                                        @if (produto.PossuiConfiguracao)
+                                        {
+                                            <form asp-action="RemoverProduto" asp-route-id="@produto.ProdutoId"
+                                                  method="post" class="d-inline"
+                                                  onsubmit="return confirm('Remover a configuração deste produto? Ele voltará a usar os padrões globais.');">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Remover</button>
+                                            </form>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

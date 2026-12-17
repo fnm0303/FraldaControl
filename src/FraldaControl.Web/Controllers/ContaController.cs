@@ -61,6 +61,41 @@ public class ContaController : Controller
         return View(modelo);
     }
 
+    [HttpGet("alterar-senha")]
+    [Authorize]
+    public IActionResult AlterarSenha()
+    {
+        return View(new AlterarSenhaViewModel());
+    }
+
+    [HttpPost("alterar-senha")]
+    [Authorize]
+    public async Task<IActionResult> AlterarSenha(AlterarSenhaViewModel modelo, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(modelo);
+        }
+
+        var resultado = await _autenticacao.AlterarSenhaAsync(
+            modelo.SenhaAtual,
+            modelo.NovaSenha,
+            cancellationToken);
+
+        if (resultado.Sucesso)
+        {
+            TempData["Sucesso"] = "Senha alterada com sucesso.";
+            return RedirectToAction("Index", "Home");
+        }
+
+        var campo = resultado.Codigo == CodigosErro.SenhaAtualIncorreta
+            ? nameof(AlterarSenhaViewModel.SenhaAtual)
+            : nameof(AlterarSenhaViewModel.NovaSenha);
+
+        ModelState.AddModelError(campo, resultado.Mensagem);
+        return View(modelo);
+    }
+
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
@@ -69,6 +104,7 @@ public class ContaController : Controller
     }
 
     [HttpGet("acesso-negado")]
+    [Authorize]
     public IActionResult AcessoNegado()
     {
         return View();

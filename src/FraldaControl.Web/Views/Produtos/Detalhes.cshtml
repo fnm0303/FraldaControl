@@ -111,10 +111,10 @@
                 </form>
             }
 
-            @if (produto.PossuiMovimentacoes)
+            @if (produto.PossuiMovimentacoes || produto.PossuiConfiguracao)
             {
                 <span class="text-muted small ms-sm-auto">
-                    Produto com movimentações: não pode ser excluído. Use a desativação.
+                    Produto com movimentações ou configuração de estoque: não pode ser excluído. Use a desativação.
                 </span>
             }
             else

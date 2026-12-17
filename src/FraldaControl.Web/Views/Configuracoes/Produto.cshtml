@@ -1,0 +1,75 @@
+@model ConfiguracaoProdutoFormViewModel
+@{
+    ViewData["Title"] = "Configuração do produto";
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Configuração de estoque</h1>
+        <p class="text-muted mb-0">@Model.Descricao &middot; @Model.MarcaNome &middot; @Model.TamanhoDescricao</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Voltar</a>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <p class="mb-2">
+            @if (Model.PossuiConfiguracao)
+            {
+                <span class="badge text-bg-primary">Usando configuração própria</span>
+            }
+            else
+            {
+                <span class="badge text-bg-secondary">Usando padrão global (@Model.EstoqueMinimoPadrao / @Model.EstoqueIdealPadrao)</span>
+            }
+        </p>
+        <p class="text-muted small mb-0">
+            Defina os limites próprios deste produto. O mínimo indica quando o estoque fica crítico
+            e o ideal indica quando entra em atenção. Se a configuração for removida, o produto volta
+            a usar os padrões globais.
+        </p>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <form asp-action="SalvarProduto" asp-route-id="@Model.ProdutoId" method="post">
+            <input type="hidden" asp-for="ProdutoId" />
+
+            <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+            <div class="row g-3">
+                <div class="col-12 col-sm-6">
+                    <label asp-for="EstoqueMinimo" class="form-label"></label>
+                    <input asp-for="EstoqueMinimo" class="form-control" min="0" autofocus />
+                    <span asp-validation-for="EstoqueMinimo" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <label asp-for="EstoqueIdeal" class="form-label"></label>
+                    <input asp-for="EstoqueIdeal" class="form-control" min="0" />
+                    <span asp-validation-for="EstoqueIdeal" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mt-4 flex-wrap">
+                <button type="submit" class="btn btn-primary">Salvar configuração</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Cancelar</a>
+            </div>
+        </form>
+
+        @if (Model.PossuiConfiguracao)
+        {
+            <hr />
+
+            <form asp-action="RemoverProduto" asp-route-id="@Model.ProdutoId" method="post"
+                  onsubmit="return confirm('Remover a configuração deste produto? Ele voltará a usar os padrões globais.');">
+                <button type="submit" class="btn btn-outline-danger">Remover configuração</button>
+                <span class="text-muted small ms-2">Volta a usar os padrões globais (@Model.EstoqueMinimoPadrao / @Model.EstoqueIdealPadrao).</span>
+            </form>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

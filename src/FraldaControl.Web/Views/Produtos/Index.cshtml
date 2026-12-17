@@ -160,11 +160,11 @@ else
                                         </form>
                                     }
 
-                                    @if (produto.PossuiMovimentacoes)
+                                    @if (produto.PossuiMovimentacoes || produto.PossuiConfiguracao)
                                     {
                                         <span class="text-muted small align-self-center"
-                                              title="Produto com movimentações: desative-o em vez de excluir.">
-                                            Possui movimentações
+                                              title="Produto com movimentações ou configuração de estoque: desative-o em vez de excluir.">
+                                            Possui movimentações ou configuração
                                         </span>
                                     }
                                     else
