@@ -1,8 +1,8 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.3  
-**Data:** 16/12/2026  
+**Versão:** 1.4  
+**Data:** 17/12/2026  
 **Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
 
 > Este é o documento central das decisões técnicas do FraldaControl. Escopo, regras de negócio, modelo de domínio e experiência do usuário permanecem no planejamento de produto. Em caso de conflito, este documento prevalece em temas técnicos; o planejamento prevalece em comportamento do produto.
@@ -22,6 +22,7 @@
 | 1.1 | 15/12/2026 | Ferramentas de qualidade (DT-36), fronteira do Identity (DT-37), erros/health/correlation (DT-38) e solução `.slnx` (DT-39), definidas na implementação da Fase 0. |
 | 1.2 | 16/12/2026 | Fase 1 (Cadastros) concluída: estrutura da solução, mapeamento EF, auditoria, harness de integração, seed de tamanhos e critérios de saída atualizados. |
 | 1.3 | 16/12/2026 | Fase 2 (Estoque) concluída: padrões globais 20/50, fuso fixo `America/Sao_Paulo`, permissões e dashboard confirmados, mapeamento EF, concorrência/retry, seed, testes Web e critérios de saída atualizados. |
+| 1.4 | 17/12/2026 | Fase 3 (Configuração e acesso) concluída: configuração de estoque por produto com fallback global, guarda de exclusão, gestão de usuários, troca de senha, invalidação de sessão, matriz de permissões validada e critérios de saída atualizados. |
 
 ## 2. Princípios técnicos
 
@@ -134,16 +135,18 @@ tests/
     Servicos/
   FraldaControl.IntegrationTests/
     Cadastros/
+    Configuracao/
     Estoque/
     Infraestrutura/
+    Usuarios/
     Web/
 docs/
   planejamento-produto.md
   decisoes-tecnicas.md
 ```
 
-- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação, repositórios EF e seed com os cadastros. A Fase 2 acrescentou enums e `AvaliadorEstoque` no domínio, DTOs e serviços de estoque na aplicação, repositórios de estoque, executor transacional e interceptor SQLite na infraestrutura, e o helper `ApresentacaoEstoque`, controllers/views de movimentações e testes Web na Web.
-- `Infrastructure/Identity` implementa o Identity e é acessado pela Web apenas por `IAutenticacaoService` (DT-37).
+- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação, repositórios EF e seed com os cadastros. A Fase 2 acrescentou enums e `AvaliadorEstoque` no domínio, DTOs e serviços de estoque na aplicação, repositórios de estoque, executor transacional e interceptor SQLite na infraestrutura, e o helper `ApresentacaoEstoque`, controllers/views de movimentações e testes Web na Web. A Fase 3 acrescentou `ConfiguracaoEstoque` no domínio, DTOs e `ServicoConfiguracoes` na aplicação, repositórios de configuração e `UsuarioAdminService` na infraestrutura, e controllers/views de configurações, usuários e troca de senha na Web.
+- `Infrastructure/Identity` implementa o Identity e é acessado pela Web por `IAutenticacaoService` e `IUsuarioAdminService` (DT-37).
 
 ### 4.4 Fluxo de uma requisição
 
@@ -205,8 +208,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Unicidades: `Marca.Nome`, `Tamanho.Descricao`, `Tamanho.Ordem`, `Produto (MarcaId, TamanhoId, Descricao)` e `ConfiguracaoEstoque.ProdutoId`.
 - Índices de consulta: `Produtos (MarcaId)`, `Produtos (TamanhoId)`, `MovimentacoesEstoque (ProdutoId, DataHora)`, `MovimentacoesEstoque (DataHora)`, `MovimentacoesEstoque (Tipo)` e `MovimentacoesEstoque (RegistradoPorUsuarioId)`.
 - `CHECK` mínimos: `Ordem > 0` em `Tamanhos`, `UnidadesPorPacote BETWEEN 1 AND 200` em `Produtos`, `Quantidade > 0`, `QuantidadeUnidades > 0` e `ValorCentavos IS NULL OR ValorCentavos >= 0` em `MovimentacoesEstoque`, `EstoqueMinimoPadrao >= 0` e `EstoqueIdealPadrao >= EstoqueMinimoPadrao` em `ConfiguracoesGlobais`, `EstoqueMinimo >= 0` e `EstoqueIdeal >= EstoqueMinimo` em `ConfiguracoesEstoque`.
-- `MovimentacoesEstoque` tem FKs `Restrict` para `Produtos` e `ApplicationUser`; `DataHora` é convertida para UTC no SQLite (grava `UtcDateTime` e reconstrói `DateTimeOffset` com offset zero).
+- `MovimentacoesEstoque` tem FKs `Restrict` para `Produtos` e `ApplicationUser`; `ConfiguracoesEstoque` tem FK `Restrict` para `Produtos`. `DataHora` é convertida para UTC no SQLite (grava `UtcDateTime` e reconstrói `DateTimeOffset` com offset zero).
 - `ConfiguracaoGlobal` é uma linha única com `Id` fixo `11111111-1111-1111-1111-111111111111` e `ValueGeneratedNever()` (DT-16).
+- `ConfiguracaoEstoque` é opcional e única por produto; a remoção física da configuração é permitida somente pela ação explícita de remover, voltando ao padrão global (DT-40).
 - **DT-13:** enums persistidos como texto; datas em UTC; valores monetários em centavos (`long`); quantidades em `int`.
 
 ### 5.3 Saldo derivado
@@ -214,11 +218,13 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | ID | Decisão | Consequência |
 |---|---|---|
 | DT-11 | Saldo calculado por consulta agrupada; nenhuma coluna materializada | Fonte única de verdade, sem dessincronização |
+| DT-40 | Configuração por produto (`ConfiguracaoEstoque`) opcional, com fallback para `ConfiguracaoGlobal`; remover a configuração volta ao padrão global | Ajuste fino por produto sem duplicar defaults |
 
 - Consulta base: `SUM(CASE WHEN Tipo = 'Entrada' THEN QuantidadeUnidades ELSE -QuantidadeUnidades END)` agrupada por `ProdutoId`.
 - Dashboard e listagens usam projeções `AsNoTracking` com o saldo já agregado, evitando N+1.
 - Pacotes fechados e unidades avulsas são derivados na aplicação (`saldo / UnidadesPorPacote` e `saldo % UnidadesPorPacote`); o fator usado é o atual do produto, enquanto o histórico preserva o snapshot de `QuantidadeUnidades`.
-- Situação (crítico, atenção, OK) é avaliada apenas para produtos ativos com os padrões globais vigentes; produtos inativos ficam sem situação e fora dos alertas.
+- Situação (crítico, atenção, OK) é avaliada apenas para produtos ativos com os limites efetivos de cada produto: o mínimo/ideal próprio quando existe configuração, ou os padrões globais quando não existe. Produtos inativos ficam sem situação e fora dos alertas.
+- O fallback é aplicado na consulta e na apresentação: `ConfiguracaoProdutoDto` expõe os limites efetivos, a origem (padrão global ou configuração própria) e, quando houver, os limites próprios.
 - O total geral do dashboard soma os saldos positivos de **todos** os produtos, inclusive inativos; os contadores de crítico/atenção e a lista "Precisa repor" consideram apenas produtos ativos.
 - Se o volume crescer, avaliar tabela de saldo com recálculo — fora do MVP.
 
@@ -249,7 +255,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Exclusão física só é permitida quando não há dependências.
 - Produto inativo não recebe novas movimentações nem entra nos alertas; o Admin ainda pode corrigir o histórico.
-- Produto com movimentações não pode ser excluído (`CodigosErro.ProdutoEmUso`); a UI oculta a exclusão e orienta a desativar, e o POST direto continua bloqueado.
+- Produto com movimentações ou `ConfiguracaoEstoque` não pode ser excluído (`CodigosErro.ProdutoEmUso`); a UI oculta a exclusão e orienta a desativar, e o POST direto continua bloqueado. A configuração pode ser removida explicitamente, voltando ao padrão global, após o que a exclusão volta a ser permitida se não houver movimentações.
 - Reativação é permitida a qualquer momento.
 - O snapshot `QuantidadeUnidades` é preservado quando a edição altera apenas data/hora, valor ou motivo; é recalculado com o `UnidadesPorPacote` atual do produto quando muda produto, embalagem ou quantidade.
 - O motivo é normalizado (trim; vazio vira nulo) e limitado a 200 caracteres; valor é opcional, não negativo e persistido em centavos com arredondamento `AwayFromZero`.
@@ -285,11 +291,14 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 |---|---|---|
 | DT-18 | ASP.NET Core Identity com `ApplicationUser : IdentityUser<Guid>` e `ApplicationRole : IdentityRole<Guid>`; papéis `Admin` e `Usuario` | Autenticação e autorização nativas, com chaves `Guid` |
 | DT-19 | Cadastro público fechado; primeiro Admin por seed; Admin cria contas e redefine senhas; sem confirmação ou recuperação por e-mail | Controle de acesso centralizado e sem dependência de SMTP |
+| DT-41 | Gestão de usuários pelo Admin: papel definido apenas na criação; desativar/reativar e redefinir senha; Admin não desativa a própria conta nem o último Admin ativo | Controle centralizado sem troca de papel fora do fluxo de criação |
 
 - O seed do Admin só executa se não existir nenhum usuário no papel `Admin`.
 - Se não houver Admin e as credenciais de seed não estiverem configuradas, a aplicação falha ao iniciar com mensagem clara.
 - Sem confirmação de e-mail e sem "esqueci minha senha" no MVP.
-- Admin redefine a senha diretamente; o usuário pode trocá-la depois em "Alterar senha".
+- Admin lista usuários com nome, e-mail, papel, status e data de criação. A criação valida nome (até 120 caracteres), e-mail único, senha na política vigente e papel `Admin` ou `Usuario`; o papel não é editável depois da criação.
+- Desativar é lógica (`Ativo = false`), bloqueia o login e atualiza o `SecurityStamp`; reativar reabilita o login. O Admin não pode desativar a própria conta nem o último Admin ativo.
+- Admin redefine a senha diretamente via token de redefinição do Identity (`ResetPasswordAsync`), sujeita à política de senha; o usuário pode trocá-la depois em "Alterar senha" informando a senha atual, a nova senha e a confirmação.
 
 ### 6.2 Política de senha e sessão
 
@@ -298,8 +307,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | DT-20 | Senha com mínimo de 10 caracteres, contendo letras e números; sem caractere especial obrigatório; lockout após 5 tentativas por 5 minutos | Equilíbrio entre segurança e uso familiar |
 | DT-21 | Cookies `HttpOnly`, `Secure` em produção, `SameSite=Lax`, expiração deslizante de 7 dias; "lembrar-me" por 30 dias | Sessão segura e conveniente em dispositivos próprios |
 
-- `SecurityStampValidatorOptions.ValidationInterval = 5 minutos` para refletir desativação e mudança de senha.
-- Desativar um usuário atualiza o `SecurityStamp`, invalidando sessões ativas no intervalo acima.
+- `SecurityStampValidatorOptions.ValidationInterval = 5 minutos` em execução normal e `TimeSpan.Zero` no ambiente `Testing`, para refletir desativação e mudança de senha (inclusive nos testes).
+- Desativar e reativar um usuário atualizam o `SecurityStamp` (`UpdateSecurityStampAsync`), invalidando sessões ativas no intervalo acima.
+- A redefinição de senha pelo Admin usa `ResetPasswordAsync` do Identity; a troca da própria senha valida a senha atual com `ChangePasswordAsync` e renova a sessão atual com `RefreshSignInAsync`.
 - Cookie de autenticação `FraldaControl.Auth`; `AcessoNegadoPath` em `/conta/acesso-negado`.
 - `SignInManager` personalizado recusa usuários com `Ativo = false` mesmo com senha correta (DT-22).
 
@@ -308,6 +318,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | ID | Decisão | Consequência |
 |---|---|---|
 | DT-22 | Fallback policy `[Authorize]` global; ações públicas apenas login e health check; usuário inativo não autentica | Nenhuma rota nova fica aberta por esquecimento |
+| DT-42 | Usuário comum não edita nem exclui movimentações, inclusive as próprias; somente o Admin corrige o histórico | Rastreabilidade preservada e pendência da Fase 2 encerrada |
 
 **Matriz de permissões:**
 
@@ -320,8 +331,12 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | Editar/excluir movimentações | Sim | Não |
 | Configurações de estoque (globais e por produto) | Sim | Não |
 | Gestão de usuários | Sim | Não |
+| Alterar a própria senha | Sim | Sim |
 
-- Permissão para o Usuário editar/excluir as próprias movimentações permanece em aberto (ver planejamento de produto, seção 12); na Fase 2, criação liberada a ambos e edição/exclusão restritas ao Admin, com ações administrativas ocultas na UI para o Usuário.
+- A permissão do Usuário editar/excluir as próprias movimentações foi decidida na Fase 3 (DT-42): não é permitida; a criação fica liberada a ambos e edição/exclusão são restritas ao Admin, com ações administrativas ocultas na UI para o Usuário.
+- Configurações de estoque e gestão de usuários exigem papel `Admin`; a troca da própria senha exige apenas autenticação. O fallback policy global mantém novas rotas fechadas por padrão.
+- Requisições anônimas são redirecionadas para `/conta/login`; usuário autenticado sem permissão é redirecionado para `/conta/acesso-negado`, que explica a restrição e oferece retorno ao dashboard.
+- Permissões são validadas por testes HTTP cobrindo rotas públicas, autenticadas e administrativas (GET e POST) para anônimo, Usuário e Admin.
 - As rotas de movimentação seguem `{id:guid}` em edição/exclusão; o formulário recebe data/hora e valor como texto e os converte no controller antes de chamar a aplicação.
 
 ### 6.4 Proteção da aplicação
@@ -346,8 +361,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Validação client-side é conveniência, nunca a única barreira.
 - Mensagens de negócio em pt-BR, orientadas à ação (ex.: "Estoque insuficiente: disponível 12, solicitado 20.").
+- Formulários de configurações e usuários usam DataAnnotations e convertem `Result` em erros de campo ou `TempData`, com mensagens claras para limites inválidos, e-mail duplicado, papel inválido, senha fora da política, usuário inexistente e operações não permitidas.
 - Nesta fase, o controller de movimentações mapeia códigos de erro de estoque para os campos do formulário (`ProdutoId` para produto inexistente/inativo, `DataHora` para data futura, `Quantidade` para estoque insuficiente) e usa `TempData` para mensagens de sucesso/erro após redirecionamento.
-- Respostas: 400 para validação, 403 para acesso negado, 404 para não encontrado e 500 para erro inesperado.
+- Erros de rota/requisição inexistente ou inválida respondem 400/404, e falhas inesperadas 500; validações de formulário MVC reexibem a página com os erros. Requisições não autenticadas redirecionam para `/conta/login`; usuário autenticado sem permissão é redirecionado para `/conta/acesso-negado`.
 - Em produção, sem stack trace na tela; página amigável e log detalhado no servidor.
 - O correlation ID é reaproveitado do cabeçalho da requisição quando válido ou gerado (Guid); aparece no log, na resposta e na página de erro como código de rastreio.
 - Rotas inexistentes respondem 404 com a página de erro mesmo para visitantes anônimos, sem redirecionar para o login.
@@ -367,6 +383,10 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - `ApresentacaoEstoque` centraliza o fuso fixo `America/Sao_Paulo` (com fallback para Windows), a conversão local ↔ UTC, a formatação de datas (`dd/MM/yyyy HH:mm`), moeda (`R$`), quantidades (`2 pacotes (60 un.)`), saldo (`2 pacotes fechados + 12 unidades avulsas`) e badges, além do parsing tolerante de data/hora e valor (`59,90` ou `59.90`).
 - O filtro de período de movimentações usa datas locais na UI, convertendo o início do dia local para UTC e o fim para o início do dia seguinte (fim exclusivo).
 - Produto inativo aparece desabilitado no select de movimentação, exceto o produto atual durante a edição, que pode permanecer selecionado; trocar para um produto inativo é rejeitado.
+- O menu administrativo do Admin exibe Configurações e Usuários; o menu do usuário autenticado exibe Alterar senha.
+- A tela de configurações mostra padrões globais editáveis e a lista de produtos com limites efetivos, origem (padrão global ou configuração própria) e ações de configurar, editar e remover; a tela do produto permite salvar a configuração própria ou removê-la.
+- A tela de usuários lista nome, e-mail, papel, status e data de criação, com ações de redefinir senha, desativar e reativar; o formulário de criação permite escolher Admin ou Usuario.
+- Produtos com movimentações ou configuração de estoque não exibem a ação Excluir na lista nem nos detalhes; a UI orienta a desativar.
 - Sem framework JavaScript de SPA; JavaScript apenas para melhorias pontuais.
 - Tabelas responsivas com rolagem horizontal em telas pequenas; formulários em coluna única.
 
@@ -381,8 +401,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - `global.json` fixa o SDK `10.0.405` com `rollForward: latestFeature`.
 - "Cultura invariável no build" significa build determinístico no CI; a aplicação em execução usa `pt-BR` (DT-28).
 - Código gerado em `Infrastructure/Persistence/Migrations/*.cs` é isento da regra CA1861 no `.editorconfig`.
-- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração; a Fase 2 acrescentou domínio de estoque, integração transacional e testes Web via HTTP.
-- Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, ambiente `Testing` e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada.
+- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração; a Fase 2 acrescentou domínio de estoque, integração transacional e testes Web via HTTP; a Fase 3 acrescentou domínio de configuração de estoque, integração de configurações/fallback/guarda de exclusão, gestão de usuários e senha e testes Web da matriz de permissões.
+- Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, ambiente `Testing` (com `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero`) e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada.
 - Os testes Web usam `HttpTestes` (cliente sem redirecionamento automático, extração de token antiforgery e decodificação de HTML) e `WebEstoqueHelper` para semear movimentações; casos de integração de estoque usam `EstoqueHelper` e `UsuarioAtualTeste`.
 
 **Domínio:**
@@ -392,7 +412,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Status de estoque nos limites exatos (crítico, atenção, OK).
 - Saída maior que o saldo, data futura, quantidade e valor inválidos.
 - Regras de exclusão e desativação.
-- Configuração mínimo/ideal, incluindo mínimo > ideal, e padrões globais 20/50.
+- Configuração mínimo/ideal (`ConfiguracaoGlobal` e `ConfiguracaoEstoque`), incluindo mínimo > ideal, produto obrigatório e padrões globais 20/50.
 
 **Integração:**
 
@@ -408,8 +428,12 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Dashboard com total de saldos positivos de todos os produtos, alertas apenas de ativos, ordenação de "Precisa repor" e últimas 10 movimentações.
 - Listagem de movimentações com filtros por produto, tipo, período e usuário e paginação de 50 itens.
 - Seed de tamanhos e `ConfiguracaoGlobal` idempotentes, sem sobrescrever valores existentes.
-- Bloqueio de exclusão de produto com movimentações e preservação do snapshot ao alterar `UnidadesPorPacote`.
+- Bloqueio de exclusão de produto com movimentações ou configuração e preservação do snapshot ao alterar `UnidadesPorPacote`.
+- Configuração global editável, configuração por produto com fallback, remoção e validação de limites.
+- Gestão de usuários: listagem, criação com papéis, e-mail duplicado, política de senha, desativação/reativação, bloqueio de autodesativação e do último Admin ativo, redefinição de senha e invalidação de sessão via `SecurityStamp`.
+- Troca da própria senha em serviço e via HTTP, com validação de senha atual, confirmação e política.
 - Testes Web de dashboard, produtos, movimentações (permissões, CRUD, filtros, paginação, fuso, valores, saldo insuficiente, produto inativo e antiforgery).
+- Testes Web de configurações, usuários, conta e matriz de permissões Admin × Usuário × anônimo para todas as rotas sensíveis (GET e POST), incluindo acesso negado.
 - Banco isolado por fábrica de teste e removido ao final.
 
 **Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. Sem testes E2E de navegador no MVP; os fluxos Web são cobertos por testes de integração HTTP com `WebApplicationFactory`.
@@ -528,7 +552,7 @@ flowchart LR
 | 0 | DT-01, DT-02, DT-03, DT-08, DT-17, DT-18, DT-19, DT-20, DT-21, DT-22, DT-24, DT-25, DT-36, DT-37, DT-38, DT-39 |
 | 1 | DT-09, DT-10, DT-13, DT-14, DT-15, DT-23, DT-26, DT-27, DT-28, DT-29, DT-30 |
 | 2 | DT-11, DT-12, DT-13, DT-15, DT-16, DT-26, DT-27, DT-28, DT-30 |
-| 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25 |
+| 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25, DT-40, DT-41, DT-42 |
 | 4 | DT-25, DT-31, DT-32, DT-33, DT-34 |
 
 ### 12.2 Fase 0 — Fundação técnica
@@ -615,21 +639,25 @@ Fase concluída em 16/12/2026, com build e testes de domínio, integração e We
 
 **Entregas:**
 
-- Entidade `ConfiguracaoEstoque` (1:1 opcional por produto), tela de configuração e fallback para os padrões globais.
-- Tela de configurações globais editáveis pelo Admin.
-- Gestão de usuários pelo Admin: listar, criar, desativar/reativar e redefinir senha.
-- Troca da própria senha e tratamento de usuário inativo com invalidação de sessão via `SecurityStamp`.
-- Ajustes de autorização, página de acesso negado e mensagens de validação.
-- Testes de integração da matriz de permissões e do fallback de configuração.
+- Entidade `ConfiguracaoEstoque` (1:1 opcional por produto) com validação de limites, mapeamento único, migration e guarda de exclusão de produto com configuração ou movimentação.
+- Tela de configurações globais editáveis pelo Admin e tela de configuração por produto com fallback para os padrões globais, definição, edição e remoção.
+- Gestão de usuários pelo Admin: listar, criar, desativar/reativar e redefinir senha, com papel definido na criação.
+- Troca da própria senha em `/conta/alterar-senha` e tratamento de usuário inativo com invalidação de sessão via `SecurityStamp`.
+- Ajustes de autorização, página de acesso negado, ocultação de exclusão de produto com configuração ou movimentação e mensagens de validação.
+- Testes de domínio, integração e Web da matriz de permissões, do fallback de configuração, da guarda de exclusão, da gestão de usuários e da troca de senha.
 
 **Critérios de saída:**
 
-- [ ] Produto sem configuração usa mínimo e ideal globais.
-- [ ] Configuração por produto sobrescreve os padrões e respeita `mínimo <= ideal`.
-- [ ] Admin cria, desativa e redefine senha de usuários; usuário inativo não autentica.
-- [ ] Produto com configuração ou movimentação não pode ser excluído; a UI oferece desativação.
-- [ ] Matriz Admin × Usuário validada por testes.
-- [ ] Nenhuma rota sensível acessível sem autorização.
+- [x] Produto sem configuração usa mínimo e ideal globais.
+- [x] Configuração por produto sobrescreve os padrões e respeita `mínimo <= ideal`.
+- [x] Admin cria, desativa e redefine senha de usuários; usuário inativo não autentica.
+- [x] Produto com configuração ou movimentação não pode ser excluído; a UI oferece desativação.
+- [x] Matriz Admin × Usuário validada por testes.
+- [x] Nenhuma rota sensível acessível sem autorização.
+
+Fase concluída em 17/12/2026, com build e testes de domínio, integração e Web verdes em `Release`.
+
+> Decisões confirmadas na Fase 3: configuração por produto opcional com fallback global (DT-40); gestão de usuários pelo Admin com papel fixo na criação, proteção contra autodesativação e último Admin ativo, redefinição de senha e troca da própria senha (DT-41); Usuário comum não edita nem exclui movimentações, inclusive as próprias (DT-42); remover a configuração de produto volta aos padrões globais e produtos com configuração ou movimentação não podem ser excluídos.
 
 ### 12.6 Fase 4 — Produção
 
@@ -729,6 +757,9 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 | DT-37 | Identity em `Infrastructure` atrás de `IAutenticacaoService` | Aceita | 4.5 |
 | DT-38 | Páginas de erro MVC, correlation ID e `/health` | Aceita | 7 |
 | DT-39 | Solução no formato `.slnx` | Aceita | 4.3 |
+| DT-40 | Configuração de estoque por produto com fallback global | Aceita | 5.3 |
+| DT-41 | Gestão de usuários e senha pelo Admin; papel fixo na criação | Aceita | 6.1 |
+| DT-42 | Usuário não edita/exclui movimentações, inclusive as próprias | Aceita | 6.3 |
 
 ## 15. Pendências técnicas
 
@@ -738,7 +769,8 @@ Itens ainda não fechados, com sugestão registrada:
 2. **Domínio personalizado e restrição de rede:** usar `*.azurewebsites.net` no MVP e, se necessário, Access Restrictions por IP.
 3. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
 4. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
-5. **Permissão do Usuário para editar/excluir as próprias movimentações:** decisão de autorização pendente; sugestão atual é restringir ao Admin.
+
+A permissão do Usuário para editar/excluir as próprias movimentações foi resolvida na Fase 3 (DT-42).
 
 ## 16. Referências
 

@@ -1,8 +1,8 @@
 # FraldaControl — Planejamento de Produto
 
 **Status:** rascunho aprovado na entrevista inicial  
-**Versão:** 1.2  
-**Data:** 16/12/2026  
+**Versão:** 1.3  
+**Data:** 17/12/2026  
 **Responsável:** Felipe  
 **Documento técnico:** [decisoes-tecnicas.md](decisoes-tecnicas.md) — fonte única das decisões de stack, arquitetura, persistência, segurança, testes e deploy
 
@@ -157,6 +157,7 @@ O controle de fraldas costuma ser feito "de cabeça" ou em anotações soltas. I
 | CriadoEm / AtualizadoEm | datetime | UTC (extensão) |
 
 - Se o produto não tiver configuração, valem os padrões globais.
+- Remover a configuração é uma ação explícita do Admin e faz o produto voltar aos padrões globais.
 
 #### ConfiguracaoGlobal (extensão)
 
@@ -182,6 +183,9 @@ O controle de fraldas costuma ser feito "de cabeça" ou em anotações soltas. I
 | PasswordHash, etc. | — | Fornecidos pelo Identity |
 
 - Papéis: `Admin` e `Usuario`.
+- O papel é definido na criação e não pode ser trocado depois; o Admin pode desativar/reativar contas e redefinir senhas.
+- O Admin não pode desativar a própria conta nem o último Admin ativo; desativar ou reativar invalida sessões ativas via `SecurityStamp`.
+- O próprio usuário pode alterar a senha informando a senha atual, a nova senha e a confirmação.
 
 #### ConsumoDiario (fora do MVP — especificação futura)
 
@@ -261,6 +265,8 @@ erDiagram
 | RN-15 | Movimentação não pode referenciar produto inexistente ou inativo (na criação). |
 | RN-16 | Excluir uma **entrada** só é permitido se o saldo resultante continuar `>= 0`; excluir uma **saída** sempre aumenta o saldo e é permitida. |
 | RN-17 | Desativar marca/tamanho impede criar novos produtos com eles, mas não afeta produtos já existentes. |
+| RN-18 | O Usuário registra movimentações, mas não edita nem exclui movimentações, inclusive as próprias; correções são feitas pelo Admin. |
+| RN-19 | O papel do usuário é definido na criação e não é editável; o Admin não desativa a própria conta nem o último Admin ativo. |
 
 ### 5.5 Cálculo de saldo
 
@@ -337,6 +343,7 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 - Colunas: produto, marca, tamanho, saldo em unidades, pacotes fechados/avulsos, mínimo/ideal, status e ações.
 - Cadastro/edição com validação e aviso de que alterar `UnidadesPorPacote` não muda o histórico.
 - Desativar/reativar com confirmação e explicação do impacto.
+- Produto com movimentação ou configuração de estoque não exibe a ação Excluir; a UI orienta a desativação.
 
 ### 7.4 Movimentações
 
@@ -347,11 +354,20 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 
 ### 7.5 Configurações
 
-- Padrões globais de estoque mínimo e ideal.
-- Lista de produtos com configuração específica; possibilidade de definir, editar ou remover (voltar ao padrão).
+- Padrões globais de estoque mínimo e ideal, editáveis pelo Admin.
+- Lista de todos os produtos com os limites efetivos e a origem (padrão global ou configuração própria), com ações para configurar, editar ou remover.
+- Configuração por produto opcional: mínimo `>= 0` e ideal `>= mínimo`; remover volta a usar os padrões globais.
 - Explicação clara da diferença entre mínimo (crítico) e ideal (atenção).
 
-### 7.6 Responsividade e formato
+### 7.6 Usuários e acesso
+
+- O Admin lista usuários com nome, e-mail, papel, status e data de criação.
+- O Admin cria usuários com nome, e-mail, senha inicial e papel (`Admin` ou `Usuario`), redefine senhas e desativa/reativa contas; o papel não pode ser alterado depois da criação.
+- O Admin não pode desativar a própria conta nem o último Admin ativo; usuário inativo não autentica e tem a sessão invalidada.
+- O usuário autenticado altera a própria senha informando senha atual, nova senha e confirmação.
+- A página de acesso negado explica a restrição e oferece retorno ao início.
+
+### 7.7 Responsividade e formato
 
 - Layout Bootstrap mobile-first; tabelas com rolagem horizontal em telas pequenas e formulários em coluna única.
 - Idioma pt-BR, moeda `R$`, datas `dd/MM/yyyy HH:mm`, fuso `America/Sao_Paulo`.
@@ -368,16 +384,23 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 | GET/POST | `/produtos/{id}/editar` | Editar produto | Admin |
 | POST | `/produtos/{id}/desativar` | Desativar produto | Admin |
 | POST | `/produtos/{id}/reativar` | Reativar produto | Admin |
+| POST | `/produtos/{id}/excluir` | Excluir produto sem dependências | Admin |
 | GET/POST | `/marcas`, `/marcas/novo`, `/marcas/{id}/editar` | CRUD de marcas | Admin |
+| POST | `/marcas/{id}/desativar`, `/marcas/{id}/reativar`, `/marcas/{id}/excluir` | Desativar/reativar/excluir marca sem dependências | Admin |
 | GET/POST | `/tamanhos`, `/tamanhos/novo`, `/tamanhos/{id}/editar` | CRUD de tamanhos | Admin |
+| POST | `/tamanhos/{id}/desativar`, `/tamanhos/{id}/reativar`, `/tamanhos/{id}/excluir` | Desativar/reativar/excluir tamanho sem dependências | Admin |
 | GET | `/movimentacoes` | Lista com filtros | Ambos |
 | GET/POST | `/movimentacoes/nova` | Criar movimentação | Ambos |
 | GET/POST | `/movimentacoes/{id}/editar` | Editar movimentação | Admin |
 | POST | `/movimentacoes/{id}/excluir` | Excluir movimentação | Admin |
-| GET/POST | `/configuracoes` | Padrões e configurações por produto | Admin |
-| GET/POST | `/usuarios`, `/usuarios/novo` | Gestão de usuários | Admin |
-| POST | `/usuarios/{id}/redefinir-senha` | Redefinir senha | Admin |
-| POST | `/usuarios/{id}/desativar` | Desativar/reativar usuário | Admin |
+| GET/POST | `/configuracoes` | Padrões globais de estoque | Admin |
+| GET/POST | `/configuracoes/produtos/{id}` | Configuração de estoque do produto | Admin |
+| POST | `/configuracoes/produtos/{id}/remover` | Remover configuração do produto | Admin |
+| GET | `/usuarios` | Listar usuários | Admin |
+| GET/POST | `/usuarios/novo` | Criar usuário | Admin |
+| GET/POST | `/usuarios/{id}/redefinir-senha` | Redefinir senha | Admin |
+| POST | `/usuarios/{id}/desativar` | Desativar usuário | Admin |
+| POST | `/usuarios/{id}/reativar` | Reativar usuário | Admin |
 | GET/POST | `/conta/login` | Login | Público |
 | POST | `/conta/logout` | Logout | Autenticado |
 | GET/POST | `/conta/alterar-senha` | Troca da própria senha | Autenticado |
@@ -451,8 +474,9 @@ O detalhamento técnico de cada fase, com entregas, decisões envolvidas e crit�
 
 Pontos de produto a confirmar durante a implementação, com sugestão registrada:
 
-1. **Usuário pode editar/excluir as próprias movimentações?** Sugestão: não; somente Admin preserva a rastreabilidade. A decisão de autorização está detalhada no documento técnico.
-2. **Usuário pode ver valores em R$?** Sugestão: sim, sem relatórios financeiros no MVP.
-3. **"Estoque ideal" como gatilho de atenção:** confirmar que a faixa entre mínimo e ideal é apenas aviso, sem bloquear operações.
+1. **Usuário pode ver valores em R$?** Sugestão: sim, sem relatórios financeiros no MVP.
+2. **"Estoque ideal" como gatilho de atenção:** confirmar que a faixa entre mínimo e ideal é apenas aviso, sem bloquear operações.
+
+A permissão do Usuário para editar/excluir as próprias movimentações foi decidida na Fase 3: somente o Admin edita ou exclui movimentações (RN-18 e DT-42).
 
 As pendências técnicas (backup, domínio/rede, Azure SQL e retenção de logs) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
