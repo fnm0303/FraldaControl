@@ -7,7 +7,7 @@
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
     <div>
         <h1 class="h3 mb-1">Produtos</h1>
-        <p class="text-muted mb-0">Produtos de fralda cadastrados por marca e tamanho.</p>
+        <p class="text-muted mb-0">Produtos de fralda cadastrados por marca e tamanho, com saldo e situação.</p>
     </div>
     @if (ehAdmin)
     {
@@ -30,7 +30,7 @@
                     }
                 </select>
             </div>
-            <div class="col-12 col-sm-6 col-lg-3">
+            <div class="col-12 col-sm-6 col-lg-2">
                 <label for="filtroTamanhoId" class="form-label">Tamanho</label>
                 <select id="filtroTamanhoId" name="tamanhoId" class="form-select">
                     <option value="">Todos</option>
@@ -42,7 +42,7 @@
                     }
                 </select>
             </div>
-            <div class="col-12 col-sm-6 col-lg-3">
+            <div class="col-12 col-sm-6 col-lg-2">
                 <label for="filtroAtivo" class="form-label">Status</label>
                 <select id="filtroAtivo" name="ativo" class="form-select">
                     <option value="">Todos</option>
@@ -50,7 +50,16 @@
                     <option value="false" selected="@(Model.Ativo == false)">Inativos</option>
                 </select>
             </div>
-            <div class="col-12 col-sm-6 col-lg-3 d-flex gap-2">
+            <div class="col-12 col-sm-6 col-lg-2">
+                <label for="filtroSituacao" class="form-label">Situação</label>
+                <select id="filtroSituacao" name="situacao" class="form-select">
+                    <option value="">Todas</option>
+                    <option value="Ok" selected="@(Model.Situacao == SituacaoEstoque.Ok)">OK</option>
+                    <option value="Atencao" selected="@(Model.Situacao == SituacaoEstoque.Atencao)">Atenção</option>
+                    <option value="Critico" selected="@(Model.Situacao == SituacaoEstoque.Critico)">Crítico</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-3 d-flex gap-2">
                 <button type="submit" class="btn btn-outline-primary">Filtrar</button>
                 <a asp-action="Index" class="btn btn-outline-secondary">Limpar</a>
             </div>
@@ -73,8 +82,12 @@ else
                     <th>Produto</th>
                     <th>Marca</th>
                     <th>Tamanho</th>
-                    <th>Unidades por pacote</th>
+                    <th>Saldo</th>
+                    <th>Pacotes / avulsas</th>
+                    <th>Mín. / ideal</th>
+                    <th>Un. por pacote</th>
                     <th>Status</th>
+                    <th>Situação</th>
                     <th class="text-end">Ações</th>
                 </tr>
             </thead>
@@ -87,6 +100,17 @@ else
                         </td>
                         <td>@produto.MarcaNome</td>
                         <td>@produto.TamanhoDescricao</td>
+                        <td>
+                            <div>@produto.SaldoUnidades un.</div>
+                            <div class="text-muted small">
+                                @ApresentacaoEstoque.FormatarSaldo(produto.SaldoUnidades, produto.UnidadesPorPacote)
+                            </div>
+                        </td>
+                        <td>
+                            <div>@produto.PacotesFechados pacote(s)</div>
+                            <div class="text-muted small">@produto.UnidadesAvulsas avulsa(s)</div>
+                        </td>
+                        <td>@produto.EstoqueMinimo / @produto.EstoqueIdeal</td>
                         <td>@produto.UnidadesPorPacote</td>
                         <td>
                             @if (produto.Ativo)
@@ -98,9 +122,24 @@ else
                                 <span class="badge text-bg-secondary">Inativo</span>
                             }
                         </td>
+                        <td>
+                            <span class="badge @ApresentacaoEstoque.ClasseBadgeSituacao(produto.Situacao)">
+                                @ApresentacaoEstoque.DescricaoSituacao(produto.Situacao)
+                            </span>
+                        </td>
                         <td class="text-end">
                             <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
                                 <a asp-action="Detalhes" asp-route-id="@produto.Id" class="btn btn-sm btn-outline-secondary">Detalhes</a>
+
+                                @if (produto.Ativo)
+                                {
+                                    <a asp-controller="Movimentacoes" asp-action="Nova"
+                                       asp-route-produtoId="@produto.Id" asp-route-tipo="Entrada"
+                                       class="btn btn-sm btn-outline-success">Entrada</a>
+                                    <a asp-controller="Movimentacoes" asp-action="Nova"
+                                       asp-route-produtoId="@produto.Id" asp-route-tipo="Saida"
+                                       class="btn btn-sm btn-outline-danger">Saída</a>
+                                }
 
                                 @if (ehAdmin)
                                 {
@@ -121,10 +160,20 @@ else
                                         </form>
                                     }
 
-                                    <form asp-action="Excluir" asp-route-id="@produto.Id" method="post" class="d-inline"
-                                          onsubmit="return confirm('Excluir este produto? A exclusão não pode ser desfeita.');">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
-                                    </form>
+                                    @if (produto.PossuiMovimentacoes)
+                                    {
+                                        <span class="text-muted small align-self-center"
+                                              title="Produto com movimentações: desative-o em vez de excluir.">
+                                            Possui movimentações
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <form asp-action="Excluir" asp-route-id="@produto.Id" method="post" class="d-inline"
+                                              onsubmit="return confirm('Excluir este produto? A exclusão não pode ser desfeita.');">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
+                                        </form>
+                                    }
                                 }
                             </div>
                         </td>

@@ -1,10 +1,11 @@
 using FraldaControl.Application.DTOs;
+using FraldaControl.Domain.Enums;
 
 namespace FraldaControl.Web.ViewModels.Produtos;
 
 public class ProdutoListaViewModel
 {
-    public IReadOnlyList<ProdutoDto> Produtos { get; init; } = [];
+    public IReadOnlyList<ProdutoEstoqueDto> Produtos { get; init; } = [];
 
     public IReadOnlyList<MarcaDto> Marcas { get; init; } = [];
 
@@ -16,5 +17,8 @@ public class ProdutoListaViewModel
 
     public bool? Ativo { get; init; }
 
-    public bool TemFiltro => MarcaId is not null || TamanhoId is not null || Ativo is not null;
+    public SituacaoEstoque? Situacao { get; init; }
+
+    public bool TemFiltro =>
+        MarcaId is not null || TamanhoId is not null || Ativo is not null || Situacao is not null;
 }

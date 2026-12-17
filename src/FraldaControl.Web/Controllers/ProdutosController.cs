@@ -2,6 +2,7 @@ using FraldaControl.Application.Common;
 using FraldaControl.Application.DTOs;
 using FraldaControl.Application.Servicos;
 using FraldaControl.Domain.Comum;
+using FraldaControl.Domain.Enums;
 using FraldaControl.Web.ViewModels.Produtos;
 
 using Microsoft.AspNetCore.Authorization;
@@ -16,15 +17,18 @@ public class ProdutosController : Controller
     private readonly ServicoProdutos _servicoProdutos;
     private readonly ServicoMarcas _servicoMarcas;
     private readonly ServicoTamanhos _servicoTamanhos;
+    private readonly ServicoConsultaEstoque _consultaEstoque;
 
     public ProdutosController(
         ServicoProdutos servicoProdutos,
         ServicoMarcas servicoMarcas,
-        ServicoTamanhos servicoTamanhos)
+        ServicoTamanhos servicoTamanhos,
+        ServicoConsultaEstoque consultaEstoque)
     {
         _servicoProdutos = servicoProdutos;
         _servicoMarcas = servicoMarcas;
         _servicoTamanhos = servicoTamanhos;
+        _consultaEstoque = consultaEstoque;
     }
 
     [HttpGet("")]
@@ -32,10 +36,11 @@ public class ProdutosController : Controller
         Guid? marcaId,
         Guid? tamanhoId,
         bool? ativo,
+        SituacaoEstoque? situacao,
         CancellationToken cancellationToken)
     {
-        var filtro = new FiltroProdutos(marcaId, tamanhoId, ativo);
-        var produtos = await _servicoProdutos.ListarAsync(filtro, cancellationToken);
+        var filtro = new FiltroProdutos(marcaId, tamanhoId, ativo, situacao);
+        var produtos = await _consultaEstoque.ListarProdutosAsync(filtro, cancellationToken);
         var marcas = await _servicoMarcas.ListarAsync(ativo: null, cancellationToken);
         var tamanhos = await _servicoTamanhos.ListarAsync(ativo: null, cancellationToken);
 
@@ -46,32 +51,26 @@ public class ProdutosController : Controller
             Tamanhos = tamanhos,
             MarcaId = marcaId,
             TamanhoId = tamanhoId,
-            Ativo = ativo
+            Ativo = ativo,
+            Situacao = situacao
         });
     }
 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Detalhes(Guid id, CancellationToken cancellationToken)
     {
-        var produto = await _servicoProdutos.ObterAsync(id, cancellationToken);
+        var detalhes = await _consultaEstoque.ObterDetalhesAsync(id, cancellationToken);
 
-        if (produto is null)
+        if (detalhes is null)
         {
             TempData["Erro"] = "Produto não encontrado.";
             return RedirectToAction(nameof(Index));
         }
 
-        var marca = await _servicoMarcas.ObterAsync(produto.MarcaId, cancellationToken);
-        var tamanho = await _servicoTamanhos.ObterAsync(produto.TamanhoId, cancellationToken);
-
         return View(new ProdutoDetalhesViewModel
         {
-            Id = produto.Id,
-            Descricao = produto.Descricao,
-            MarcaNome = marca?.Nome ?? string.Empty,
-            TamanhoDescricao = tamanho?.Descricao ?? string.Empty,
-            UnidadesPorPacote = produto.UnidadesPorPacote,
-            Ativo = produto.Ativo
+            Produto = detalhes.Produto,
+            Historico = detalhes.Historico
         });
     }
 

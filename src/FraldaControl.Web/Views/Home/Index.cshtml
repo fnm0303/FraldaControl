@@ -1,59 +1,190 @@
-﻿@{
+﻿@model DashboardDto
+@{
     ViewData["Title"] = "Início";
 }
 
-<div class="mb-4">
-    <h1 class="h3 mb-1">Olá, @User.Identity?.Name</h1>
-    <p class="text-muted mb-0">
-        Este é o painel inicial do FraldaControl. Os módulos abaixo serão habilitados nas próximas fases.
-    </p>
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Olá, @User.Identity?.Name</h1>
+        <p class="text-muted mb-0">Visão geral do estoque de fraldas da família.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-controller="Movimentacoes" asp-action="Nova" asp-route-tipo="Entrada" class="btn btn-success">
+            Nova entrada
+        </a>
+        <a asp-controller="Movimentacoes" asp-action="Nova" asp-route-tipo="Saida" class="btn btn-outline-danger">
+            Nova saída
+        </a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Total em estoque</div>
+                <div class="display-6">@Model.TotalUnidadesEmEstoque</div>
+                <div class="text-muted small">unidades (saldos positivos)</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Produtos ativos</div>
+                <div class="display-6">@Model.ProdutosAtivos</div>
+                <div class="text-muted small">disponíveis para movimentação</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card h-100 shadow-sm border-danger-subtle">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Nível crítico</div>
+                <div class="display-6 text-danger">@Model.ProdutosCriticos</div>
+                <div class="text-muted small">no mínimo ou abaixo dele</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="card h-100 shadow-sm border-warning-subtle">
+            <div class="card-body">
+                <div class="text-muted small text-uppercase">Atenção</div>
+                <div class="display-6 text-warning-emphasis">@Model.ProdutosAtencao</div>
+                <div class="text-muted small">abaixo do estoque ideal</div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <div class="row g-3">
-    <div class="col-12 col-md-6">
-        <div class="card h-100 shadow-sm">
+    <div class="col-12 col-xl-7">
+        <div class="card shadow-sm h-100">
             <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                    <h2 class="h5 mb-0">Estoque de fraldas</h2>
-                    <span class="badge text-bg-secondary">Em breve</span>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <div>
+                        <h2 class="h5 mb-0">Precisa repor</h2>
+                        <p class="text-muted small mb-0">Produtos ativos críticos ou em atenção.</p>
+                    </div>
+                    <a asp-controller="Produtos" asp-action="Index"
+                       class="btn btn-sm btn-outline-secondary">
+                        Ver produtos
+                    </a>
                 </div>
-                <p class="text-muted mb-0">Saldo atual por tamanho, mínimos e alertas de reposição.</p>
+
+                @if (Model.PrecisaRepor.Count == 0)
+                {
+                    <div class="alert alert-success mb-0">
+                        Todos os produtos ativos estão com estoque adequado.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Produto</th>
+                                    <th>Saldo</th>
+                                    <th>Mín./ideal</th>
+                                    <th>Situação</th>
+                                    <th class="text-end">Ação</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in Model.PrecisaRepor)
+                                {
+                                    <tr>
+                                        <td>
+                                            <a asp-controller="Produtos" asp-action="Detalhes" asp-route-id="@item.ProdutoId">
+                                                @item.ProdutoDescricao
+                                            </a>
+                                            <div class="text-muted small">@item.MarcaNome · @item.TamanhoDescricao</div>
+                                        </td>
+                                        <td>
+                                            <div>@item.SaldoUnidades un.</div>
+                                            <div class="text-muted small">
+                                                @ApresentacaoEstoque.FormatarSaldo(item.SaldoUnidades, item.UnidadesPorPacote)
+                                            </div>
+                                        </td>
+                                        <td>@item.EstoqueMinimo / @item.EstoqueIdeal</td>
+                                        <td>
+                                            <span class="badge @ApresentacaoEstoque.ClasseBadgeSituacao(item.Situacao)">
+                                                @ApresentacaoEstoque.DescricaoSituacao(item.Situacao)
+                                            </span>
+                                        </td>
+                                        <td class="text-end">
+                                            <a asp-controller="Movimentacoes" asp-action="Nova"
+                                               asp-route-produtoId="@item.ProdutoId" asp-route-tipo="Entrada"
+                                               class="btn btn-sm btn-outline-success">
+                                                Entrada
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
             </div>
         </div>
     </div>
 
-    <div class="col-12 col-md-6">
-        <div class="card h-100 shadow-sm">
+    <div class="col-12 col-xl-5">
+        <div class="card shadow-sm h-100">
             <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                    <h2 class="h5 mb-0">Movimentações</h2>
-                    <span class="badge text-bg-secondary">Em breve</span>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <div>
+                        <h2 class="h5 mb-0">Últimas movimentações</h2>
+                        <p class="text-muted small mb-0">As 10 mais recentes.</p>
+                    </div>
+                    <a asp-controller="Movimentacoes" asp-action="Index" class="btn btn-sm btn-outline-secondary">
+                        Ver todas
+                    </a>
                 </div>
-                <p class="text-muted mb-0">Entradas de compra e saídas de uso, com histórico.</p>
-            </div>
-        </div>
-    </div>
 
-    <div class="col-12 col-md-6">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                    <h2 class="h5 mb-0">Cadastros</h2>
-                    <span class="badge text-bg-secondary">Em breve</span>
-                </div>
-                <p class="text-muted mb-0">Tamanhos de fralda, marcas e usuários da família.</p>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-md-6">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body">
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                    <h2 class="h5 mb-0">Configuração</h2>
-                    <span class="badge text-bg-secondary">Em breve</span>
-                </div>
-                <p class="text-muted mb-0">Estoque mínimo padrão e demais ajustes da família.</p>
+                @if (Model.UltimasMovimentacoes.Count == 0)
+                {
+                    <div class="alert alert-info mb-0">Nenhuma movimentação registrada ainda.</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Data</th>
+                                    <th>Produto</th>
+                                    <th>Tipo</th>
+                                    <th>Quantidade</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var movimentacao in Model.UltimasMovimentacoes)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap">@ApresentacaoEstoque.FormatarDataHora(movimentacao.DataHora)</td>
+                                        <td>
+                                            @movimentacao.ProdutoDescricao
+                                            <div class="text-muted small">@movimentacao.RegistradoPorUsuarioNome</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge @ApresentacaoEstoque.ClasseBadgeTipo(movimentacao.Tipo)">
+                                                @ApresentacaoEstoque.DescricaoTipo(movimentacao.Tipo)
+                                            </span>
+                                        </td>
+                                        <td>
+                                            @ApresentacaoEstoque.FormatarQuantidade(
+                                                movimentacao.Embalagem,
+                                                movimentacao.Quantidade,
+                                                movimentacao.QuantidadeUnidades)
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
             </div>
         </div>
     </div>

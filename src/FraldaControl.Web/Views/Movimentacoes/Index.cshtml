@@ -1,0 +1,175 @@
+@model MovimentacaoListaViewModel
+@{
+    ViewData["Title"] = "Movimentações";
+    var ehAdmin = User.IsInRole(Papeis.Admin);
+}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Movimentações</h1>
+        <p class="text-muted mb-0">Entradas de compra e saídas de uso, com filtros e histórico.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a asp-action="Nova" asp-route-tipo="Entrada" class="btn btn-success">Nova entrada</a>
+        <a asp-action="Nova" asp-route-tipo="Saida" class="btn btn-outline-danger">Nova saída</a>
+    </div>
+</div>
+
+<form method="get" asp-action="Index" class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-lg-3">
+                <label for="filtroProdutoId" class="form-label">Produto</label>
+                <select id="filtroProdutoId" name="produtoId" class="form-select">
+                    <option value="">Todos</option>
+                    @foreach (var produto in Model.Produtos)
+                    {
+                        <option value="@produto.Id" selected="@(Model.ProdutoId == produto.Id)">
+                            @(produto.Ativo
+                                ? $"{produto.Descricao} · {produto.MarcaNome} {produto.TamanhoDescricao}"
+                                : $"{produto.Descricao} · {produto.MarcaNome} {produto.TamanhoDescricao} (inativo)")
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-2">
+                <label for="filtroTipo" class="form-label">Tipo</label>
+                <select id="filtroTipo" name="tipo" class="form-select">
+                    <option value="">Todos</option>
+                    <option value="Entrada" selected="@(Model.Tipo == TipoMovimentacao.Entrada)">Entradas</option>
+                    <option value="Saida" selected="@(Model.Tipo == TipoMovimentacao.Saida)">Saídas</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-2">
+                <label for="filtroInicio" class="form-label">Início</label>
+                <input id="filtroInicio" name="inicio" type="date" class="form-control"
+                       value="@Model.Inicio?.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-2">
+                <label for="filtroFim" class="form-label">Fim</label>
+                <input id="filtroFim" name="fim" type="date" class="form-control"
+                       value="@Model.Fim?.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label for="filtroUsuarioId" class="form-label">Usuário</label>
+                <select id="filtroUsuarioId" name="usuarioId" class="form-select">
+                    <option value="">Todos</option>
+                    @foreach (var usuario in Model.Usuarios)
+                    {
+                        <option value="@usuario.Id" selected="@(Model.UsuarioId == usuario.Id)">
+                            @usuario.Nome
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 d-flex gap-2">
+                <button type="submit" class="btn btn-outline-primary">Filtrar</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Limpar</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+@if (Model.Pagina.Itens.Count == 0)
+{
+    <div class="alert alert-info">
+        @(Model.TemFiltro ? "Nenhuma movimentação encontrada para os filtros selecionados." : "Nenhuma movimentação registrada.")
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped align-middle bg-white">
+            <thead>
+                <tr>
+                    <th>Data e hora</th>
+                    <th>Produto</th>
+                    <th>Tipo</th>
+                    <th>Quantidade</th>
+                    <th>Valor</th>
+                    <th>Motivo</th>
+                    <th>Usuário</th>
+                    @if (ehAdmin)
+                    {
+                        <th class="text-end">Ações</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var movimentacao in Model.Pagina.Itens)
+                {
+                    <tr>
+                        <td class="text-nowrap">@ApresentacaoEstoque.FormatarDataHora(movimentacao.DataHora)</td>
+                        <td>
+                            <a asp-controller="Produtos" asp-action="Detalhes" asp-route-id="@movimentacao.ProdutoId">
+                                @movimentacao.ProdutoDescricao
+                            </a>
+                            <div class="text-muted small">@movimentacao.MarcaNome · @movimentacao.TamanhoDescricao</div>
+                        </td>
+                        <td>
+                            <span class="badge @ApresentacaoEstoque.ClasseBadgeTipo(movimentacao.Tipo)">
+                                @ApresentacaoEstoque.DescricaoTipo(movimentacao.Tipo)
+                            </span>
+                        </td>
+                        <td>
+                            @ApresentacaoEstoque.FormatarQuantidade(
+                                movimentacao.Embalagem,
+                                movimentacao.Quantidade,
+                                movimentacao.QuantidadeUnidades)
+                        </td>
+                        <td>@ApresentacaoEstoque.FormatarMoeda(movimentacao.ValorCentavos)</td>
+                        <td>@(movimentacao.Motivo ?? "—")</td>
+                        <td>@movimentacao.RegistradoPorUsuarioNome</td>
+                        @if (ehAdmin)
+                        {
+                            <td class="text-end">
+                                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                                    <a asp-action="Editar" asp-route-id="@movimentacao.Id"
+                                       class="btn btn-sm btn-outline-primary">Editar</a>
+                                    <form asp-action="Excluir" asp-route-id="@movimentacao.Id" method="post" class="d-inline"
+                                          onsubmit="return confirm('Excluir esta movimentação? O saldo será recalculado.');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
+                                    </form>
+                                </div>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="text-muted small">
+            Página @Model.Pagina.Pagina de @Model.Pagina.TotalPaginas · @Model.Pagina.TotalItens registro(s)
+        </div>
+        <div class="d-flex gap-2">
+            @if (Model.Pagina.TemPaginaAnterior)
+            {
+                <a asp-action="Index"
+                   asp-route-produtoId="@Model.ProdutoId"
+                   asp-route-tipo="@Model.Tipo"
+                   asp-route-inicio="@Model.Inicio?.ToString("yyyy-MM-dd")"
+                   asp-route-fim="@Model.Fim?.ToString("yyyy-MM-dd")"
+                   asp-route-usuarioId="@Model.UsuarioId"
+                   asp-route-pagina="@(Model.Pagina.Pagina - 1)"
+                   class="btn btn-sm btn-outline-secondary">
+                    Anterior
+                </a>
+            }
+            @if (Model.Pagina.TemProximaPagina)
+            {
+                <a asp-action="Index"
+                   asp-route-produtoId="@Model.ProdutoId"
+                   asp-route-tipo="@Model.Tipo"
+                   asp-route-inicio="@Model.Inicio?.ToString("yyyy-MM-dd")"
+                   asp-route-fim="@Model.Fim?.ToString("yyyy-MM-dd")"
+                   asp-route-usuarioId="@Model.UsuarioId"
+                   asp-route-pagina="@(Model.Pagina.Pagina + 1)"
+                   class="btn btn-sm btn-outline-secondary">
+                    Próxima
+                </a>
+            }
+        </div>
+    </div>
+}

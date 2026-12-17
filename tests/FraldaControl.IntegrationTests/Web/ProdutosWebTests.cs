@@ -3,6 +3,7 @@ using System.Net;
 using FraldaControl.Application.DTOs;
 using FraldaControl.Application.Servicos;
 using FraldaControl.Domain.Comum;
+using FraldaControl.Domain.Enums;
 using FraldaControl.IntegrationTests.Infraestrutura;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -441,6 +442,100 @@ public class ProdutosWebTests
 
         var htmlLista = await ObterHtmlAsync(cliente, "/produtos");
         Assert.Contains("Produto não encontrado.", htmlLista, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AdminNaoVeExcluirParaProdutoComMovimentacoesEOfertaDesativacao()
+    {
+        using var fabrica = new FabricaAplicacao();
+        var produtoId = await EstoqueHelper.CriarProdutoAsync(fabrica, descricao: "Premium Care");
+        await WebEstoqueHelper.CriarMovimentacaoAsync(
+            fabrica,
+            produtoId,
+            TipoMovimentacao.Entrada,
+            1,
+            EmbalagemMovimentacao.Pacote);
+
+        using var cliente = HttpTestes.CriarCliente(fabrica);
+        await HttpTestes.EntrarAsync(cliente, FabricaAplicacao.EmailAdmin, FabricaAplicacao.SenhaAdmin);
+
+        var htmlLista = await ObterHtmlAsync(cliente, "/produtos");
+        Assert.Contains("Possui movimentações", htmlLista, StringComparison.Ordinal);
+        Assert.DoesNotContain("/excluir", htmlLista, StringComparison.Ordinal);
+
+        var htmlDetalhes = await ObterHtmlAsync(cliente, $"/produtos/{produtoId}");
+        Assert.Contains("Produto com movimentações: não pode ser excluído", htmlDetalhes, StringComparison.Ordinal);
+        Assert.DoesNotContain("/excluir", htmlDetalhes, StringComparison.Ordinal);
+
+        var token = await HttpTestes.ObterTokenAsync(cliente, "/produtos");
+        using var exclusao = await HttpTestes.PostFormularioAsync(
+            cliente,
+            $"/produtos/{produtoId}/excluir",
+            token,
+            new Dictionary<string, string>());
+
+        Assert.Equal(HttpStatusCode.Redirect, exclusao.StatusCode);
+        Assert.Equal("/produtos", HttpTestes.Caminho(exclusao));
+
+        htmlLista = await ObterHtmlAsync(cliente, "/produtos");
+        Assert.Contains(
+            "O produto possui movimentações de estoque e não pode ser excluído.",
+            htmlLista,
+            StringComparison.Ordinal);
+        Assert.Contains("Desative-o", htmlLista, StringComparison.Ordinal);
+
+        using var escopo = fabrica.Services.CreateScope();
+        var produto = await escopo.ServiceProvider
+            .GetRequiredService<ServicoProdutos>()
+            .ObterAsync(produtoId);
+        Assert.NotNull(produto);
+    }
+
+    [Fact]
+    public async Task ProdutoComMovimentacoesExibeSaldoPacotesSituacaoEHistorico()
+    {
+        using var fabrica = new FabricaAplicacao();
+        var produtoId = await EstoqueHelper.CriarProdutoAsync(
+            fabrica,
+            descricao: "Premium Care",
+            unidadesPorPacote: 30);
+        await WebEstoqueHelper.CriarMovimentacaoAsync(
+            fabrica,
+            produtoId,
+            TipoMovimentacao.Entrada,
+            2,
+            EmbalagemMovimentacao.Pacote);
+        await WebEstoqueHelper.CriarMovimentacaoAsync(
+            fabrica,
+            produtoId,
+            TipoMovimentacao.Saida,
+            12,
+            EmbalagemMovimentacao.Unidade,
+            motivo: "Uso diário");
+
+        using var cliente = HttpTestes.CriarCliente(fabrica);
+        await HttpTestes.EntrarAsync(cliente, FabricaAplicacao.EmailAdmin, FabricaAplicacao.SenhaAdmin);
+
+        var htmlLista = await ObterHtmlAsync(cliente, "/produtos");
+        Assert.Contains("48 un.", htmlLista, StringComparison.Ordinal);
+        Assert.Contains("1 pacote fechado + 18 unidades avulsas", htmlLista, StringComparison.Ordinal);
+        Assert.Contains("20 / 50", htmlLista, StringComparison.Ordinal);
+        Assert.Contains("Atenção", htmlLista, StringComparison.Ordinal);
+
+        var somenteAtencao = await ObterHtmlAsync(cliente, "/produtos?situacao=Atencao");
+        Assert.Contains("Premium Care", somenteAtencao, StringComparison.Ordinal);
+
+        var somenteCritico = await ObterHtmlAsync(cliente, "/produtos?situacao=Critico");
+        Assert.Contains("Nenhum produto encontrado para os filtros selecionados.", somenteCritico, StringComparison.Ordinal);
+
+        var htmlDetalhes = await ObterHtmlAsync(cliente, $"/produtos/{produtoId}");
+        Assert.Contains("48", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("1 pacote fechado + 18 unidades avulsas", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("Atenção", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("Histórico de movimentações", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("2 pacotes (60 un.)", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("12 unidades", htmlDetalhes, StringComparison.Ordinal);
+        Assert.Contains("Uso diário", htmlDetalhes, StringComparison.Ordinal);
     }
 
     private static async Task<string> ObterHtmlAsync(HttpClient cliente, string url)
