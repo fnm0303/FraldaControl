@@ -479,7 +479,7 @@ public class ProdutosWebTests
 
         htmlLista = await ObterHtmlAsync(cliente, "/produtos");
         Assert.Contains(
-            "O produto possui movimentações de estoque e não pode ser excluído.",
+            "O produto possui movimentações ou configuração de estoque e não pode ser excluído.",
             htmlLista,
             StringComparison.Ordinal);
         Assert.Contains("Desative-o", htmlLista, StringComparison.Ordinal);

@@ -12,6 +12,7 @@ public sealed class ServicoProdutos
     private readonly IMarcaRepositorio _marcas;
     private readonly ITamanhoRepositorio _tamanhos;
     private readonly IMovimentacaoRepositorio _movimentacoes;
+    private readonly IConfiguracaoEstoqueRepositorio _configuracoesEstoque;
     private readonly IUnidadeDeTrabalho _unidadeDeTrabalho;
 
     public ServicoProdutos(
@@ -19,12 +20,14 @@ public sealed class ServicoProdutos
         IMarcaRepositorio marcas,
         ITamanhoRepositorio tamanhos,
         IMovimentacaoRepositorio movimentacoes,
+        IConfiguracaoEstoqueRepositorio configuracoesEstoque,
         IUnidadeDeTrabalho unidadeDeTrabalho)
     {
         _produtos = produtos;
         _marcas = marcas;
         _tamanhos = tamanhos;
         _movimentacoes = movimentacoes;
+        _configuracoesEstoque = configuracoesEstoque;
         _unidadeDeTrabalho = unidadeDeTrabalho;
     }
 
@@ -177,11 +180,12 @@ public sealed class ServicoProdutos
             return NaoEncontrado();
         }
 
-        if (await _movimentacoes.ExisteParaProdutoAsync(id, cancellationToken))
+        if (await _movimentacoes.ExisteParaProdutoAsync(id, cancellationToken)
+            || await _configuracoesEstoque.ExisteParaProdutoAsync(id, cancellationToken))
         {
             return Result.Falha(
                 CodigosErro.ProdutoEmUso,
-                "O produto possui movimentações de estoque e não pode ser excluído. "
+                "O produto possui movimentações ou configuração de estoque e não pode ser excluído. "
                 + "Desative-o para removê-lo das operações ativas.");
         }
 

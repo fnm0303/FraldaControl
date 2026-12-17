@@ -133,11 +133,11 @@ public sealed class ServicoConsultaEstoque
         var saldo = Math.Max(0, produto.SaldoUnidades);
         var pacotesFechados = saldo / produto.UnidadesPorPacote;
         var unidadesAvulsas = saldo % produto.UnidadesPorPacote;
+        var estoqueMinimo = produto.EstoqueMinimoProprio ?? configuracao.EstoqueMinimoPadrao;
+        var estoqueIdeal = produto.EstoqueIdealProprio ?? configuracao.EstoqueIdealPadrao;
+        var possuiConfiguracao = produto.EstoqueMinimoProprio is not null && produto.EstoqueIdealProprio is not null;
         var situacao = produto.Ativo
-            ? AvaliadorEstoque.ObterSituacao(
-                saldo,
-                configuracao.EstoqueMinimoPadrao,
-                configuracao.EstoqueIdealPadrao)
+            ? AvaliadorEstoque.ObterSituacao(saldo, estoqueMinimo, estoqueIdeal)
             : (SituacaoEstoque?)null;
 
         return new ProdutoEstoqueDto(
@@ -152,9 +152,10 @@ public sealed class ServicoConsultaEstoque
             saldo,
             pacotesFechados,
             unidadesAvulsas,
-            configuracao.EstoqueMinimoPadrao,
-            configuracao.EstoqueIdealPadrao,
+            estoqueMinimo,
+            estoqueIdeal,
             situacao,
-            produto.PossuiMovimentacoes);
+            produto.PossuiMovimentacoes,
+            possuiConfiguracao);
     }
 }

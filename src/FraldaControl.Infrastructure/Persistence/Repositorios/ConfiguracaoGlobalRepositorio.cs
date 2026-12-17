@@ -20,4 +20,15 @@ public sealed class ConfiguracaoGlobalRepositorio : IConfiguracaoGlobalRepositor
             .AsNoTracking()
             .FirstOrDefaultAsync(configuracao => configuracao.Id == ConfiguracaoGlobal.IdFixo, cancellationToken);
     }
+
+    public Task<ConfiguracaoGlobal?> ObterParaEdicaoAsync(CancellationToken cancellationToken = default)
+    {
+        return _banco.ConfiguracoesGlobais
+            .FirstOrDefaultAsync(configuracao => configuracao.Id == ConfiguracaoGlobal.IdFixo, cancellationToken);
+    }
+
+    public void Adicionar(ConfiguracaoGlobal configuracao)
+    {
+        _banco.ConfiguracoesGlobais.Add(configuracao);
+    }
 }

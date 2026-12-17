@@ -17,4 +17,5 @@ public sealed record ProdutoEstoqueDto(
     int EstoqueMinimo,
     int EstoqueIdeal,
     SituacaoEstoque? Situacao,
-    bool PossuiMovimentacoes);
+    bool PossuiMovimentacoes,
+    bool PossuiConfiguracao);

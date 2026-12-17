@@ -5,9 +5,10 @@ namespace FraldaControl.Application.Abstractions.Persistencia;
 public interface IConsultaEstoqueRepositorio
 {
     /// <summary>
-    /// Projeta produtos com o saldo derivado. A implementação aplica os filtros
-    /// de marca, tamanho e status; o filtro de situação é aplicado pelo serviço
-    /// de consulta após calcular mínimo, ideal e situação com a configuração global.
+    /// Projeta produtos com o saldo derivado e os limites próprios (quando
+    /// existirem). A implementação aplica os filtros de marca, tamanho e
+    /// status; o filtro de situação é aplicado pelo serviço de consulta após
+    /// combinar os limites próprios com os padrões globais.
     /// </summary>
     Task<IReadOnlyList<ProdutoSaldoDto>> ListarProdutosAsync(
         FiltroProdutos filtro,

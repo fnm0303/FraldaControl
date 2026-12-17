@@ -17,6 +17,36 @@ namespace FraldaControl.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("FraldaControl.Domain.Entidades.ConfiguracaoEstoque", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EstoqueIdeal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EstoqueMinimo")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ProdutoId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProdutoId")
+                        .IsUnique();
+
+                    b.ToTable("ConfiguracoesEstoque", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConfiguracoesEstoque_EstoqueIdeal", "\"EstoqueIdeal\" >= \"EstoqueMinimo\"");
+
+                            t.HasCheckConstraint("CK_ConfiguracoesEstoque_EstoqueMinimo", "\"EstoqueMinimo\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("FraldaControl.Domain.Entidades.ConfiguracaoGlobal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -426,6 +456,15 @@ namespace FraldaControl.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("FraldaControl.Domain.Entidades.ConfiguracaoEstoque", b =>
+                {
+                    b.HasOne("FraldaControl.Domain.Entidades.Produto", null)
+                        .WithOne()
+                        .HasForeignKey("FraldaControl.Domain.Entidades.ConfiguracaoEstoque", "ProdutoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FraldaControl.Domain.Entidades.MovimentacaoEstoque", b =>

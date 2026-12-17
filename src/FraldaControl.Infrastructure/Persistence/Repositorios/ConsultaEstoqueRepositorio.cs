@@ -61,6 +61,9 @@ public sealed class ConsultaEstoqueRepositorio : IConsultaEstoqueRepositorio
             from produto in _banco.Produtos.AsNoTracking()
             join marca in _banco.Marcas.AsNoTracking() on produto.MarcaId equals marca.Id
             join tamanho in _banco.Tamanhos.AsNoTracking() on produto.TamanhoId equals tamanho.Id
+            join configuracaoEstoque in _banco.ConfiguracoesEstoque.AsNoTracking()
+                on produto.Id equals configuracaoEstoque.ProdutoId into configuracoes
+            from configuracaoEstoque in configuracoes.DefaultIfEmpty()
             select new
             {
                 Produto = produto,
@@ -73,7 +76,9 @@ public sealed class ConsultaEstoqueRepositorio : IConsultaEstoqueRepositorio
                         ? movimentacao.QuantidadeUnidades
                         : -movimentacao.QuantidadeUnidades),
                 PossuiMovimentacoes = _banco.MovimentacoesEstoque
-                    .Any(movimentacao => movimentacao.ProdutoId == produto.Id)
+                    .Any(movimentacao => movimentacao.ProdutoId == produto.Id),
+                EstoqueMinimoProprio = (int?)configuracaoEstoque.EstoqueMinimo,
+                EstoqueIdealProprio = (int?)configuracaoEstoque.EstoqueIdeal
             };
 
         if (id is not null)
@@ -114,6 +119,8 @@ public sealed class ConsultaEstoqueRepositorio : IConsultaEstoqueRepositorio
                 item.Produto.UnidadesPorPacote,
                 item.Produto.Ativo,
                 item.SaldoUnidades,
-                item.PossuiMovimentacoes));
+                item.PossuiMovimentacoes,
+                item.EstoqueMinimoProprio,
+                item.EstoqueIdealProprio));
     }
 }

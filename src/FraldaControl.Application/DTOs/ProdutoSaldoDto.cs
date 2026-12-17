@@ -14,4 +14,6 @@ public sealed record ProdutoSaldoDto(
     int UnidadesPorPacote,
     bool Ativo,
     int SaldoUnidades,
-    bool PossuiMovimentacoes);
+    bool PossuiMovimentacoes,
+    int? EstoqueMinimoProprio,
+    int? EstoqueIdealProprio);
