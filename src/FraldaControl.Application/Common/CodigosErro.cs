@@ -46,4 +46,16 @@ public static class CodigosErro
     public const string UsuarioNaoIdentificado = "usuario_nao_identificado";
 
     public const string BancoOcupado = "banco_ocupado";
+
+    public const string UsuarioNaoEncontrado = "usuario_nao_encontrado";
+
+    public const string EmailDuplicado = "email_duplicado";
+
+    public const string SenhaInvalida = "senha_invalida";
+
+    public const string SenhaAtualIncorreta = "senha_atual_incorreta";
+
+    public const string OperacaoNaoPermitida = "operacao_nao_permitida";
+
+    public const string PapelInvalido = "papel_invalido";
 }

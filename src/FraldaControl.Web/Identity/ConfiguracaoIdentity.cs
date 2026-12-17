@@ -7,6 +7,7 @@ public static class ConfiguracaoIdentity
     public static void Configurar(IServiceCollection servicos, IWebHostEnvironment ambiente)
     {
         var ambienteDeDesenvolvimento = ambiente.IsDevelopment() || ambiente.IsEnvironment("Testing");
+        var ambienteDeTestes = ambiente.IsEnvironment("Testing");
 
         servicos.ConfigureApplicationCookie(opcoes =>
         {
@@ -24,6 +25,6 @@ public static class ConfiguracaoIdentity
         });
 
         servicos.Configure<SecurityStampValidatorOptions>(opcoes =>
-            opcoes.ValidationInterval = TimeSpan.FromMinutes(5));
+            opcoes.ValidationInterval = ambienteDeTestes ? TimeSpan.Zero : TimeSpan.FromMinutes(5));
     }
 }

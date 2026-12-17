@@ -1,3 +1,4 @@
+using FraldaControl.Application.Abstractions;
 using FraldaControl.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Identity;
@@ -9,6 +10,8 @@ public static class IdentityInfraestrutura
 {
     public static IServiceCollection AdicionarIdentityFraldaControl(this IServiceCollection servicos)
     {
+        servicos.AddScoped<IUsuarioAdminService, UsuarioAdminService>();
+
         servicos
             .AddIdentity<ApplicationUser, ApplicationRole>(opcoes =>
             {
