@@ -1,9 +1,10 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.4  
-**Data:** 17/12/2026  
-**Documento de produto:** [planejamento-produto.md](planejamento-produto.md)
+**Versão:** 1.5  
+**Data:** 18/12/2026  
+**Documento de produto:** [planejamento-produto.md](planejamento-produto.md)  
+**Runbook operacional:** [runbook-operacao.md](runbook-operacao.md)
 
 > Este é o documento central das decisões técnicas do FraldaControl. Escopo, regras de negócio, modelo de domínio e experiência do usuário permanecem no planejamento de produto. Em caso de conflito, este documento prevalece em temas técnicos; o planejamento prevalece em comportamento do produto.
 
@@ -23,6 +24,7 @@
 | 1.2 | 16/12/2026 | Fase 1 (Cadastros) concluída: estrutura da solução, mapeamento EF, auditoria, harness de integração, seed de tamanhos e critérios de saída atualizados. |
 | 1.3 | 16/12/2026 | Fase 2 (Estoque) concluída: padrões globais 20/50, fuso fixo `America/Sao_Paulo`, permissões e dashboard confirmados, mapeamento EF, concorrência/retry, seed, testes Web e critérios de saída atualizados. |
 | 1.4 | 17/12/2026 | Fase 3 (Configuração e acesso) concluída: configuração de estoque por produto com fallback global, guarda de exclusão, gestão de usuários, troca de senha, invalidação de sessão, matriz de permissões validada e critérios de saída atualizados. |
+| 1.5 | 18/12/2026 | Fase 4 (Produção) implementada e documentada: backup com `VACUUM INTO`, snapshot de inicialização, backup diário, download pelo Admin, pipeline de publish/deploy, hardening de hospedagem e runbook operacional; provisionamento na Azure e validação em produção pendentes. |
 
 ## 2. Princípios técnicos
 
@@ -89,7 +91,7 @@ flowchart TB
 |---|---|---|
 | `FraldaControl.Domain` | Entidades, enums, invariantes, serviços de domínio, exceções | — |
 | `FraldaControl.Application` | Casos de uso, DTOs, interfaces de repositório/unit of work, `Result`, validações de aplicação | Domain |
-| `FraldaControl.Infrastructure` | `DbContext`, configurações EF, repositórios, migrations, seed, Identity stores | Application, Domain |
+| `FraldaControl.Infrastructure` | `DbContext`, configurações EF, repositórios, migrations, seed, Identity stores, backup | Application, Domain |
 | `FraldaControl.Web` | Controllers, ViewModels, Views, filtros, composição de DI, configuração | Application, Infrastructure |
 | `FraldaControl.Domain.Tests` | Testes unitários de domínio | Domain |
 | `FraldaControl.IntegrationTests` | Testes de integração da aplicação web e do banco | Web |
@@ -111,6 +113,7 @@ src/
     DTOs/
     Servicos/
   FraldaControl.Infrastructure/
+    CopiasBanco/
     Health/
     Identity/
     Persistence/
@@ -138,14 +141,16 @@ tests/
     Configuracao/
     Estoque/
     Infraestrutura/
+    Producao/
     Usuarios/
     Web/
 docs/
   planejamento-produto.md
   decisoes-tecnicas.md
+  runbook-operacao.md
 ```
 
-- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação, repositórios EF e seed com os cadastros. A Fase 2 acrescentou enums e `AvaliadorEstoque` no domínio, DTOs e serviços de estoque na aplicação, repositórios de estoque, executor transacional e interceptor SQLite na infraestrutura, e o helper `ApresentacaoEstoque`, controllers/views de movimentações e testes Web na Web. A Fase 3 acrescentou `ConfiguracaoEstoque` no domínio, DTOs e `ServicoConfiguracoes` na aplicação, repositórios de configuração e `UsuarioAdminService` na infraestrutura, e controllers/views de configurações, usuários e troca de senha na Web.
+- A solução usa o formato `.slnx` (DT-39). A Fase 1 ocupou os diretórios de domínio, aplicação, repositórios EF e seed com os cadastros. A Fase 2 acrescentou enums e `AvaliadorEstoque` no domínio, DTOs e serviços de estoque na aplicação, repositórios de estoque, executor transacional e interceptor SQLite na infraestrutura, e o helper `ApresentacaoEstoque`, controllers/views de movimentações e testes Web na Web. A Fase 3 acrescentou `ConfiguracaoEstoque` no domínio, DTOs e `ServicoConfiguracoes` na aplicação, repositórios de configuração e `UsuarioAdminService` na infraestrutura, e controllers/views de configurações, usuários e troca de senha na Web. A Fase 4 acrescentou `IBackupBancoService` e `BackupBancoDto` na aplicação, `CopiasBanco` (`BackupBancoService`, snapshot de inicialização e backup diário) na infraestrutura, o download de backup na Web, o pipeline de publish/deploy no GitHub Actions e o runbook operacional em `docs/runbook-operacao.md`.
 - `Infrastructure/Identity` implementa o Identity e é acessado pela Web por `IAutenticacaoService` e `IUsuarioAdminService` (DT-37).
 
 ### 4.4 Fluxo de uma requisição
@@ -269,19 +274,19 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Comando de criação: `dotnet ef migrations add <Nome> -p src/FraldaControl.Infrastructure -s src/FraldaControl.Web`.
 - Nunca editar uma migration já aplicada; criar uma nova.
-- Antes de deploy com mudança de schema, gerar backup do banco.
+- A inicialização gera um snapshot `pre-deploy` antes das migrations quando o banco já existe; para restaurações e cópias externas, ver o [runbook operacional](runbook-operacao.md).
 - Rollback = restaurar backup + reimplantar o artefato anterior.
 
 ### 5.7 Arquivos e connection strings
 
-| Ambiente | Banco |
-|---|---|
-| Desenvolvimento | `src/FraldaControl.Web/fraldacontrol.dev.db` |
-| Testes | Arquivo temporário exclusivo por fábrica de teste |
-| Produção | `Data Source=/home/data/fraldacontrol.db` |
+| Ambiente | Banco | Backups |
+|---|---|---|
+| Desenvolvimento | `src/FraldaControl.Web/fraldacontrol.dev.db` | `src/FraldaControl.Web/backups/` |
+| Testes | Arquivo temporário exclusivo por fábrica de teste | Subpasta temporária da fábrica de teste |
+| Produção | `Data Source=/home/data/fraldacontrol.db` | `/home/backups` |
 
-- Os arquivos `*.db`, `*.db-shm` e `*.db-wal` e a pasta `keys/` estão no `.gitignore`.
-- Diretórios de dados e de chaves são criados na inicialização, se não existirem.
+- Os arquivos `*.db`, `*.db-shm` e `*.db-wal`, além das pastas `src/FraldaControl.Web/keys/` e `src/FraldaControl.Web/backups/`, estão no `.gitignore`.
+- Diretórios de dados, chaves e backup são criados quando necessários (inicialização, persistência de chaves ou geração de backup).
 
 ## 6. Segurança e identidade
 
@@ -348,6 +353,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | DT-25 | Segredos apenas em App Service settings/Key Vault (produção) e user-secrets (desenvolvimento); nenhum segredo no repositório | Redução de vazamento de credenciais |
 
 - Data Protection com key ring persistido em `/home/keys` (produção) e `SetApplicationName("FraldaControl")`.
+- Fora de `Development`, ficam ativos `UseForwardedHeaders`, `UseExceptionHandler`, `UseHsts` e `UseHttpsRedirection`. O App Service termina HTTPS e envia `X-Forwarded-For`/`X-Forwarded-Proto`; a aplicação aceita esses cabeçalhos com `ForwardLimit = 1` e `KnownIPNetworks`/`KnownProxies` limpos para funcionar atrás do proxy gerenciado.
+- Cookies de autenticação usam `CookieSecurePolicy.Always` fora de `Development`/`Testing` (DT-21).
+- Em produção, `Seed:AdminPassword` usa referência da Key Vault resolvida pela managed identity do App Service; nenhum segredo é versionado.
 - Acesso administrativo à Azure restrito; senha inicial do Admin trocada no primeiro acesso.
 - Logs não devem conter senhas, tokens ou dados sensíveis.
 
@@ -401,8 +409,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - `global.json` fixa o SDK `10.0.405` com `rollForward: latestFeature`.
 - "Cultura invariável no build" significa build determinístico no CI; a aplicação em execução usa `pt-BR` (DT-28).
 - Código gerado em `Infrastructure/Persistence/Migrations/*.cs` é isento da regra CA1861 no `.editorconfig`.
-- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração; a Fase 2 acrescentou domínio de estoque, integração transacional e testes Web via HTTP; a Fase 3 acrescentou domínio de configuração de estoque, integração de configurações/fallback/guarda de exclusão, gestão de usuários e senha e testes Web da matriz de permissões.
-- Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, ambiente `Testing` (com `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero`) e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada.
+- Os projetos de teste foram criados vazios na Fase 0 e, na Fase 1, passaram a cobrir o domínio de cadastros e os fluxos de integração; a Fase 2 acrescentou domínio de estoque, integração transacional e testes Web via HTTP; a Fase 3 acrescentou domínio de configuração de estoque, integração de configurações/fallback/guarda de exclusão, gestão de usuários e senha e testes Web da matriz de permissões; a Fase 4 acrescentou testes de backup, retenção, snapshot de inicialização, download pelo Admin e cabeçalhos encaminhados.
+- Os testes de integração usam `FabricaAplicacao` (`WebApplicationFactory<Program>`) com SQLite em arquivo temporário, `DataProtection:KeysPath` temporário, `Backup:Diretorio` em subpasta temporária, `Backup:DiarioAtivo=false`, ambiente `Testing` (com `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero`) e Admin de seed próprio; a fábrica limpa os pools do SQLite e remove o diretório ao ser descartada. Nenhum teste grava `keys/`, `.db` ou backups no repositório.
 - Os testes Web usam `HttpTestes` (cliente sem redirecionamento automático, extração de token antiforgery e decodificação de HTML) e `WebEstoqueHelper` para semear movimentações; casos de integração de estoque usam `EstoqueHelper` e `UsuarioAtualTeste`.
 
 **Domínio:**
@@ -434,6 +442,9 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Troca da própria senha em serviço e via HTTP, com validação de senha atual, confirmação e política.
 - Testes Web de dashboard, produtos, movimentações (permissões, CRUD, filtros, paginação, fuso, valores, saldo insuficiente, produto inativo e antiforgery).
 - Testes Web de configurações, usuários, conta e matriz de permissões Admin × Usuário × anônimo para todas as rotas sensíveis (GET e POST), incluindo acesso negado.
+- Backup via `VACUUM INTO`: arquivo SQLite válido com os dados, retenção removendo backups antigos, preservação do mais recente e snapshot `pre-deploy` na inicialização quando o banco já existe.
+- Download de backup pelo Admin: anônimo redirecionado ao login, Usuário redirecionado ao acesso negado, Admin recebe arquivo SQLite válido com `Cache-Control: no-store` e o temporário é removido após o envio.
+- Cabeçalhos encaminhados atrás do proxy: `X-Forwarded-Proto: https` é aceito e a resposta inclui HSTS.
 - Banco isolado por fábrica de teste e removido ao final.
 
 **Meta:** cobertura alta no domínio (próxima de 100% das regras) e fluxos críticos de integração cobertos. Sem testes E2E de navegador no MVP; os fluxos Web são cobertos por testes de integração HTTP com `WebApplicationFactory`.
@@ -447,23 +458,30 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 | `ASPNETCORE_ENVIRONMENT` | `Development` | `Production` |
 | `ConnectionStrings:Default` | `appsettings.Development.json` (`Data Source=fraldacontrol.dev.db`) | App Service setting (`Data Source=/home/data/fraldacontrol.db`) |
 | `DataProtection:KeysPath` | `keys` (pasta do projeto, ignorada pelo Git) | `/home/keys` |
+| `Backup:Diretorio` | `backups` (pasta do projeto, ignorada pelo Git) | `/home/backups` |
+| `Backup:DiarioAtivo` | `false` em `appsettings.Development.json` (e desabilitado em `Testing`) | `true` (padrão fora de Development/Testing) |
+| `Backup:IntervaloHoras` | padrão `24` | `24` (opcional, mínimo 1h) |
+| `Backup:RetencaoDias` | padrão `7` | `7` (opcional, mínimo 1 dia) |
 | `Seed:AdminEmail` | user-secrets | App Service setting / Key Vault |
 | `Seed:AdminPassword` | user-secrets | App Service setting / Key Vault (referência) |
 | `Seed:AdminNomeCompleto` | opcional (padrão "Administrador") | opcional |
 
 - `appsettings.json` não contém connection string; a ausência da chave encerra a inicialização com mensagem explicando onde configurá-la.
+- No App Service, chaves com `:` são definidas como variáveis de ambiente substituindo `:` por `__` (ex.: `ConnectionStrings__Default`, `DataProtection__KeysPath`, `Backup__Diretorio`, `Seed__AdminPassword`).
+- O serviço de backup exige `Backup:Diretorio` configurado e falha com mensagem explícita se estiver ausente; a senha de seed do Admin deve ser referenciada da Key Vault via managed identity (DT-25).
 - `dotnet user-secrets init` já está aplicado ao projeto Web; o `UserSecretsId` não é segredo.
 
 ### 10.2 Sequência de inicialização
 
-1. Criar diretórios de dados e de chaves, se necessário.
-2. Aplicar migrations pendentes com retry e forçar `journal_mode = 'delete'`.
-3. Garantir os papéis `Admin` e `Usuario`.
-4. Executar seed idempotente:
+1. Criar o diretório do banco (dados) e o diretório de chaves, se necessário.
+2. Se o arquivo do banco já existir, gerar um snapshot `pre-deploy-*.db` em `Backup:Diretorio` antes das migrations; na primeira execução (banco inexistente) essa etapa é ignorada. Falha no snapshot é registrada como aviso e não impede a inicialização.
+3. Aplicar migrations pendentes com retry (5 tentativas com espera crescente) e forçar `journal_mode = 'delete'`.
+4. Garantir os papéis `Admin` e `Usuario`.
+5. Executar seed idempotente:
    - Admin inicial, se não houver usuário no papel `Admin` (credenciais obrigatórias).
    - Tamanhos RN (1), P (2), M (3), G (4) e XG (5), por descrição, sem duplicar; se a ordem estiver ocupada por outro tamanho, registra aviso e pula o padrão.
    - `ConfiguracaoGlobal` (mínimo 20 e ideal 50) criada de forma idempotente pelo `Id` fixo, sem sobrescrever valores existentes e mesmo quando já existe um Admin.
-5. Iniciar o pipeline HTTP.
+6. Iniciar o pipeline HTTP e o `BackgroundService` de backup diário (quando habilitado), que gera `diario-*.db` a cada `Backup:IntervaloHoras` (padrão 24h), com o primeiro backup após o intervalo.
 
 - Seed não cria marcas nem produtos.
 - Em produção, migrations e seed rodam na única instância; não há execução concorrente.
@@ -475,31 +493,41 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 | ID | Decisão | Consequência |
 |---|---|---|
-| DT-31 | Azure App Service (Linux), runtime .NET 10, plano Basic ou superior, **1 instância**, Always On, HTTPS Only e health check em `/health` | Simplicidade e baixo custo, compatível com SQLite |
+| DT-31 | Azure App Service (Linux), runtime .NET 10, plano Basic ou superior, **1 instância**, Always On, HTTPS Only, TLS 1.2+ e health check em `/health` | Simplicidade e baixo custo, compatível com SQLite |
 
-- Domínio `*.azurewebsites.net` no MVP; domínio personalizado é opcional.
-- Deployment slots não são usados com SQLite (o swap pode trocar o arquivo em uso).
+- Domínio `*.azurewebsites.net` no MVP; domínio personalizado é opcional. Access Restrictions por IP podem ser usadas conforme a necessidade.
+- Deployment slots e scale-out não são usados com SQLite (o swap pode trocar o arquivo em uso e múltiplas instâncias geram escritas concorrentes).
 - Health check verifica a aplicação e o acesso ao banco.
+- App settings de produção: `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Default="Data Source=/home/data/fraldacontrol.db"`, `DataProtection__KeysPath=/home/keys`, `Backup__Diretorio=/home/backups`, `Seed__AdminEmail` e `Seed__AdminPassword` como referência da Key Vault resolvida por managed identity.
+- Provisionamento, configuração do Key Vault, deploy, backup, restauração e smoke tests estão no [runbook operacional](runbook-operacao.md).
 
 ### 11.2 Pipeline
 
 | ID | Decisão | Consequência |
 |---|---|---|
-| DT-32 | GitHub Actions: restore → build Release → test → publish → deploy com `azure/webapps-deploy` e publish profile em secret | Entrega reproduzível e testada antes do deploy |
+| DT-32 | GitHub Actions: restore → verificação de formatação → build Release → test → publish → deploy com `azure/webapps-deploy` e publish profile em secret | Entrega reproduzível e testada antes do deploy |
 
+- Workflow `.github/workflows/ci.yml`, disparado por push e pull request para `main`.
+- `build-test` executa restore, `dotnet format --verify-no-changes`, build Release, testes, publish do projeto Web e upload do artefato `fraldacontrol-web` com `actions/upload-artifact@v4`.
+- O job `deploy` depende de `build-test`, executa somente em push para `main`, baixa o artefato e publica com `azure/webapps-deploy@v3`, usando `vars.AZURE_WEBAPP_NAME` e `secrets.AZURE_WEBAPP_PUBLISH_PROFILE`. A concorrência `deploy-producao` não cancela um deploy em andamento.
+- Pull requests executam somente build e testes; falha em teste bloqueia o deploy.
 - Migrations e seed executam na inicialização; o pipeline não altera o banco diretamente.
-- O artefato publicado é imutável; rollback reimplanta a versão anterior.
-- Falha em teste bloqueia o deploy.
+- O artefato publicado é imutável; rollback reimplanta a versão anterior (e restaura o backup se houver mudança de schema incompatível), conforme o [runbook operacional](runbook-operacao.md).
 
 ### 11.3 Backup e restauração
 
 | ID | Decisão | Consequência |
 |---|---|---|
-| DT-33 | Backup diário e antes de cada deploy, usando `VACUUM INTO` para snapshot consistente, com cópia para Blob Storage ou download pelo Admin; retenção mínima de 7 dias | Recuperação possível em caso de corrupção ou erro de migração |
+| DT-33 | Snapshot na inicialização antes das migrations (pré-deploy) e backup diário com `VACUUM INTO`, download manual pelo Admin e retenção configurável (padrão 7 dias, preservando o mais recente) | Recuperação possível em caso de corrupção ou erro de migração |
 
 - **Sem backup testado, o MVP não vai para produção.**
-- Restauração: parar a aplicação, substituir o arquivo pelo snapshot, subir a versão compatível e validar o health check.
-- O botão "Baixar backup" para o Admin é uma pendência técnica (seção 15).
+- `IBackupBancoService`/`BackupBancoService` executa `VACUUM INTO` em uma conexão SQLite própria com `busy_timeout = 5000`, até 3 tentativas com backoff em `SQLITE_BUSY`/`SQLITE_LOCKED` e semáforo próprio para evitar backups simultâneos.
+- A retenção roda após cada backup: remove arquivos `*.db` mais antigos que `Backup:RetencaoDias` (padrão 7 dias), sempre preservando o mais recente e registrando avisos em falhas de exclusão.
+- O snapshot `pre-deploy-*.db` é gerado por `BackupInicializacao` antes das migrations quando o banco já existe (primeira execução é ignorada); falha no snapshot é logada como aviso e a inicialização continua.
+- O backup diário é executado por `ServicoBackupDiario` (`BackgroundService`) a cada `Backup:IntervaloHoras` (padrão 24h), habilitado por padrão fora de Development/Testing e desabilitado via `Backup:DiarioAtivo=false`.
+- O botão **"Baixar backup"** em `/configuracoes` chama `POST /configuracoes/backup`, restrito ao Admin, com antiforgery; gera um backup `manual-*.db`, responde com `Cache-Control: no-store` e remove o arquivo temporário após o envio.
+- Em produção os backups ficam em `/home/backups`, persistido pelo App Service; a cópia externa no MVP é feita pelo download manual do Admin (Blob Storage fica para evolução pós-MVP).
+- Restauração: parar a aplicação, substituir o arquivo pelo snapshot, subir a versão compatível e validar o health check e os smoke tests, conforme o [runbook operacional](runbook-operacao.md).
 
 ### 11.4 Logs e observabilidade
 
@@ -510,6 +538,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Não registrar senhas, tokens, connection strings ou dados pessoais desnecessários.
 - Erros de migration, lock e falha de health check devem ser logados com contexto.
 - O correlation ID é devolvido em `X-Correlation-ID` e exibido na página de erro como código de rastreio (DT-38).
+- O App Service mantém application logging em filesystem no log stream e em `/home/LogFiles`, com retenção operacional de 30 dias; backups usam retenção padrão de 7 dias. A operação dos logs está no [runbook operacional](runbook-operacao.md).
 
 ### 11.5 Migração para Azure SQL
 
@@ -553,7 +582,7 @@ flowchart LR
 | 1 | DT-09, DT-10, DT-13, DT-14, DT-15, DT-23, DT-26, DT-27, DT-28, DT-29, DT-30 |
 | 2 | DT-11, DT-12, DT-13, DT-15, DT-16, DT-26, DT-27, DT-28, DT-30 |
 | 3 | DT-19, DT-20, DT-21, DT-22, DT-23, DT-25, DT-40, DT-41, DT-42 |
-| 4 | DT-25, DT-31, DT-32, DT-33, DT-34 |
+| 4 | DT-24, DT-25, DT-31, DT-32, DT-33, DT-34, DT-38 |
 
 ### 12.2 Fase 0 — Fundação técnica
 
@@ -665,21 +694,24 @@ Fase concluída em 17/12/2026, com build e testes de domínio, integração e We
 
 **Entregas:**
 
-- App Service Linux com .NET 10, plano Basic ou superior, HTTPS Only, Always On e health check configurado.
-- Configurações de produção: connection string em `/home/data`, key ring em `/home/keys`, seed do Admin e segredos em Key Vault.
-- Ajustes de produção: `UseForwardedHeaders`, HSTS, cookies `Secure`, migrations com retry e criação de diretórios.
-- Pipeline GitHub Actions com build, testes, publish e deploy por publish profile.
-- Rotina de backup diário e pré-deploy com `VACUUM INTO`, cópia externa e teste de restauração registrado em runbook.
-- Smoke tests em produção: login, cadastros, movimentação, dashboard, reinício e persistência dos dados.
-- Revisão de segurança: segredos, headers, cookies, logs sem dados sensíveis e ausência de stack trace em produção.
+- App Service Linux com .NET 10, plano Basic ou superior, HTTPS Only, Always On, TLS 1.2+, health check em `/health`, 1 instância e sem deployment slots.
+- Configurações de produção: connection string em `/home/data`, key ring em `/home/keys`, backups em `/home/backups`, seed do Admin e segredo em Key Vault via managed identity.
+- Ajustes de produção: `UseForwardedHeaders` com `ForwardLimit = 1` atrás do proxy, HSTS, `UseHttpsRedirection`, cookies `Secure`, migrations com retry e criação de diretórios.
+- Pipeline GitHub Actions com restore, verificação de formatação, build Release, testes, publish em artefato e deploy por publish profile (`AZURE_WEBAPP_NAME` e `AZURE_WEBAPP_PUBLISH_PROFILE`).
+- Snapshot pré-deploy, backup diário com `VACUUM INTO`, retenção de 7 dias, download manual pelo Admin e procedimento de restauração documentado.
+- Smoke tests em produção: login, cadastros, movimentação, dashboard, reinício, persistência dos dados e restauração.
+- Revisão de segurança: segredos em Key Vault/GitHub secrets, headers, cookies, logs sem dados sensíveis e ausência de stack trace em produção.
+- Runbook operacional em [runbook-operacao.md](runbook-operacao.md) com provisionamento, deploy, rollback, backup, restauração, smoke tests e diagnóstico.
 
 **Critérios de saída:**
 
 - [ ] Aplicação acessível por HTTPS na URL da Azure.
 - [ ] Dados persistem após reinício e novo deploy.
-- [ ] Backup e restauração testados com sucesso.
+- [ ] Backup e restauração testados com sucesso em produção.
 - [ ] Health check e logs operacionais funcionando.
 - [ ] Critérios de aceite do MVP (planejamento de produto, seção 10) atendidos.
+
+Implementação e documentação concluídas em 18/12/2026, com build e testes de domínio, integração e Web verdes em `Release`. Os critérios de saída dependentes do ambiente Azure permanecem abertos até o provisionamento, o primeiro deploy e o registro das validações na seção 9 do [runbook operacional](runbook-operacao.md).
 
 ### 12.7 Pós-MVP
 
@@ -695,7 +727,7 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 
 - Cada fase termina com CI verde, migration idempotente e demonstração funcional.
 - Funcionalidades de fases posteriores não entram antecipadamente, salvo dependência técnica explícita.
-- Migrations são somente para frente; após a Fase 4, todo deploy com mudança de schema exige backup prévio.
+- Migrations são somente para frente; todo deploy com mudança de schema deve preservar o snapshot `pre-deploy` gerado na inicialização e, em mudanças relevantes, uma cópia externa validada do banco.
 - Cada fatia deve caber em um PR pequeno, com testes e atualização de documentação.
 - Mudanças de decisão durante a implementação atualizam este documento antes do código.
 
@@ -750,7 +782,7 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 | DT-30 | Testes de domínio + integração; sem E2E no MVP | Aceita | 9 |
 | DT-31 | Azure App Service Linux, 1 instância, Always On, HTTPS e health check | Aceita | 11.1 |
 | DT-32 | Pipeline GitHub Actions com deploy por publish profile | Aceita | 11.2 |
-| DT-33 | Backup diário/pré-deploy com `VACUUM INTO` e retenção mínima | Aceita | 11.3 |
+| DT-33 | Backup diário/pré-deploy com `VACUUM INTO`, download pelo Admin e retenção padrão de 7 dias | Aceita | 11.3 |
 | DT-34 | Logs via `ILogger`; Application Insights depois | Aceita | 11.4 |
 | DT-35 | Gatilhos e diretrizes para migrar para Azure SQL | Aceita | 11.5 |
 | DT-36 | Ferramentas de qualidade no build (CPM, analyzers, `dotnet format`) | Aceita | 9 |
@@ -763,16 +795,16 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 
 ## 15. Pendências técnicas
 
-Itens ainda não fechados, com sugestão registrada:
+Itens ainda não fechados:
 
-1. **Botão "Baixar backup" no MVP:** implementar exportação via `VACUUM INTO` para o Admin? Sugestão: sim, além da cópia externa.
-2. **Domínio personalizado e restrição de rede:** usar `*.azurewebsites.net` no MVP e, se necessário, Access Restrictions por IP.
-3. **Gatilho de migração para Azure SQL:** confirmar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume ou SLA).
-4. **Retenção de logs e backups:** definir prazos formais (sugestão: logs 30 dias; backups 7 dias no MVP).
+1. **Provisionamento e validação em produção:** criar os recursos Azure, configurar Key Vault, managed identity, variável/secret do GitHub e executar o primeiro deploy, os smoke tests e o teste de restauração conforme o [runbook operacional](runbook-operacao.md).
+2. **Gatilho de migração para Azure SQL:** acompanhar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume/latência acima do aceitável ou exigência de SLA).
+3. **Cópia externa automática de backups:** armazenamento em Blob Storage fica para evolução pós-MVP; no MVP a cópia externa é feita pelo download manual do Admin.
 
-A permissão do Usuário para editar/excluir as próprias movimentações foi resolvida na Fase 3 (DT-42).
+Itens resolvidos na Fase 4: botão "Baixar backup" via `VACUUM INTO` para o Admin (DT-33); adoção de `*.azurewebsites.net` no MVP com Access Restrictions por IP opcionais; retenção de 7 dias para backups (configurável) e 30 dias para logs. A permissão do Usuário para editar/excluir as próprias movimentações foi resolvida na Fase 3 (DT-42).
 
 ## 16. Referências
 
 - [Planejamento de produto](planejamento-produto.md): visão, escopo, modelo de domínio, regras de negócio, UX e critérios de aceite.
+- [Runbook operacional](runbook-operacao.md): provisionamento, configuração do GitHub, deploy, rollback, backup, restauração, smoke tests e logs.
 - [Registro da entrevista](planejamento-produto.md#11-registro-da-entrevista): histórico das decisões de produto e técnicas.

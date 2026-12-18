@@ -1,10 +1,11 @@
 # FraldaControl — Planejamento de Produto
 
 **Status:** rascunho aprovado na entrevista inicial  
-**Versão:** 1.3  
-**Data:** 17/12/2026  
+**Versão:** 1.4  
+**Data:** 18/12/2026  
 **Responsável:** Felipe  
-**Documento técnico:** [decisoes-tecnicas.md](decisoes-tecnicas.md) — fonte única das decisões de stack, arquitetura, persistência, segurança, testes e deploy
+**Documento técnico:** [decisoes-tecnicas.md](decisoes-tecnicas.md) — fonte única das decisões de stack, arquitetura, persistência, segurança, testes e deploy  
+**Runbook operacional:** [runbook-operacao.md](runbook-operacao.md)
 
 ---
 
@@ -63,8 +64,9 @@ O controle de fraldas costuma ser feito "de cabeça" ou em anotações soltas. I
 - Dashboard com saldo, pacotes/unidades e destaque de estoque crítico/atenção.
 - Configuração de estoque mínimo/ideal por produto e padrões globais.
 - Seed de tamanhos padrão (RN, P, M, G, XG).
-- Testes de domínio e de integração.
-- Deploy na Azure App Service com HTTPS e SQLite persistido.
+- Backup do banco com snapshot pré-deploy, rotina diária e download manual pelo Admin.
+- Testes de domínio, de integração e Web.
+- Deploy na Azure App Service com HTTPS, health check em `/health` e SQLite persistido.
 
 ### 4.2 Fora do MVP
 
@@ -358,6 +360,7 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 - Lista de todos os produtos com os limites efetivos e a origem (padrão global ou configuração própria), com ações para configurar, editar ou remover.
 - Configuração por produto opcional: mínimo `>= 0` e ideal `>= mínimo`; remover volta a usar os padrões globais.
 - Explicação clara da diferença entre mínimo (crítico) e ideal (atenção).
+- Backup do banco de dados: o Admin gera e baixa uma cópia SQLite consistente para guardar fora do servidor.
 
 ### 7.6 Usuários e acesso
 
@@ -396,6 +399,7 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 | GET/POST | `/configuracoes` | Padrões globais de estoque | Admin |
 | GET/POST | `/configuracoes/produtos/{id}` | Configuração de estoque do produto | Admin |
 | POST | `/configuracoes/produtos/{id}/remover` | Remover configuração do produto | Admin |
+| POST | `/configuracoes/backup` | Baixar backup do banco (arquivo SQLite) | Admin |
 | GET | `/usuarios` | Listar usuários | Admin |
 | GET/POST | `/usuarios/novo` | Criar usuário | Admin |
 | GET/POST | `/usuarios/{id}/redefinir-senha` | Redefinir senha | Admin |
@@ -419,29 +423,33 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 | 1 — Cadastros | Marcas, tamanhos, produtos, seed, desativação, testes de domínio |
 | 2 — Estoque | Movimentações, conversão de pacote, saldo derivado, dashboard, testes de integração |
 | 3 — Configuração e acesso | Configurações de estoque, gestão de usuários, papéis, troca de senha |
-| 4 — Produção | Deploy Azure, HTTPS, health check, backup, hardening, critérios de aceite |
+| 4 — Produção | Deploy Azure, HTTPS, health check, backup/restauração, hardening, pipeline de deploy, critérios de aceite |
 | Pós-MVP | Consumo diário, previsão de dias restantes, relatórios/gráficos, exportação, notificações, multi-família |
 
 O detalhamento técnico de cada fase, com entregas, decisões envolvidas e critérios de saída, está na seção 12 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
 
+**Estado em 18/12/2026:** Fases 0 a 3 concluídas. A Fase 4 tem implementação e documentação concluídas (backup manual/automático, hardening, pipeline de publish/deploy e runbook); o provisionamento na Azure, o primeiro deploy e as validações em produção permanecem pendentes.
+
 ## 10. Critérios de aceite do MVP
 
-- [ ] Login obrigatório; Admin inicial criado por seed; cadastro público bloqueado.
-- [ ] Admin cria, edita e desativa usuários; usuário inativo não entra.
-- [ ] Usuário não acessa rotas de cadastro, configuração ou gestão de usuários.
-- [ ] CRUD de marcas e tamanhos com unicidade e ordenação.
-- [ ] CRUD de produtos com marca, tamanho, descrição e unidades por pacote.
-- [ ] Exclusão de cadastro com histórico é bloqueada e oferece desativação.
-- [ ] Entrada em pacote converte corretamente para unidades e exibe o snapshot.
-- [ ] Saída maior que o saldo é rejeitada com mensagem clara.
-- [ ] Edição/exclusão de movimentação revalida o saldo e impede negativo.
-- [ ] Dashboard mostra saldo, pacotes fechados/avulsos e status por produto.
-- [ ] Produto no mínimo aparece como crítico; abaixo do ideal, como atenção.
-- [ ] Configuração por produto funciona e, sem ela, valem os padrões globais.
-- [ ] Seed de tamanhos é idempotente.
+- [x] Login obrigatório; Admin inicial criado por seed; cadastro público bloqueado.
+- [x] Admin cria, edita e desativa usuários; usuário inativo não entra.
+- [x] Usuário não acessa rotas de cadastro, configuração ou gestão de usuários.
+- [x] CRUD de marcas e tamanhos com unicidade e ordenação.
+- [x] CRUD de produtos com marca, tamanho, descrição e unidades por pacote.
+- [x] Exclusão de cadastro com histórico é bloqueada e oferece desativação.
+- [x] Entrada em pacote converte corretamente para unidades e exibe o snapshot.
+- [x] Saída maior que o saldo é rejeitada com mensagem clara.
+- [x] Edição/exclusão de movimentação revalida o saldo e impede negativo.
+- [x] Dashboard mostra saldo, pacotes fechados/avulsos e status por produto.
+- [x] Produto no mínimo aparece como crítico; abaixo do ideal, como atenção.
+- [x] Configuração por produto funciona e, sem ela, valem os padrões globais.
+- [x] Seed de tamanhos é idempotente.
 - [ ] Testes de domínio e integração verdes no CI.
 - [ ] Deploy na Azure com HTTPS; dados persistem após reinício.
 - [ ] Rotina de backup do banco definida e testada (exportação manual ou cópia externa).
+
+Os critérios de 1 a 13 estão implementados e cobertos por testes automatizados verdes em `Release`. Os critérios 14 a 16 serão marcados após a primeira execução do pipeline completo na `main`, o deploy na Azure e o teste de backup/restauração em produção, registrados na seção 9 do [runbook operacional](runbook-operacao.md).
 
 ## 11. Registro da entrevista
 
@@ -469,14 +477,17 @@ O detalhamento técnico de cada fase, com entregas, decisões envolvidas e crit�
 | Seed | Tamanhos RN, P, M, G, XG |
 | Deploy | Azure App Service |
 | Banco em produção | SQLite persistido em `/home/data` |
+| Hospedagem | Azure App Service Linux (.NET 10, plano B1), 1 instância, Always On, HTTPS Only, TLS 1.2+ e health check em `/health` |
+| Deploy contínuo | GitHub Actions com publish em artefato e deploy em push na `main` via publish profile |
+| Backup | `VACUUM INTO` diário e pré-deploy; download manual pelo Admin; retenção padrão de 7 dias (logs: 30 dias) |
 
 ## 12. Pontos em aberto
 
-Pontos de produto a confirmar durante a implementação, com sugestão registrada:
+Pontos de produto confirmados durante a implementação:
 
-1. **Usuário pode ver valores em R$?** Sugestão: sim, sem relatórios financeiros no MVP.
-2. **"Estoque ideal" como gatilho de atenção:** confirmar que a faixa entre mínimo e ideal é apenas aviso, sem bloquear operações.
+1. **Valores em R$:** exibidos na lista de movimentações e no detalhe do produto, sem relatórios financeiros no MVP.
+2. **"Estoque ideal" como gatilho de atenção:** a faixa entre o mínimo e o ideal é apenas aviso visual e não bloqueia operações.
 
-A permissão do Usuário para editar/excluir as próprias movimentações foi decidida na Fase 3: somente o Admin edita ou exclui movimentações (RN-18 e DT-42).
+A permissão do Usuário para editar/excluir as próprias movimentações foi decidida na Fase 3: somente o Admin edita ou exclui movimentações (RN-18 e DT-42). Na Fase 4 foram definidos o backup manual pelo Admin, o uso de `*.azurewebsites.net` no MVP e a retenção de backups (7 dias) e logs (30 dias).
 
-As pendências técnicas (backup, domínio/rede, Azure SQL e retenção de logs) estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
+A pendência técnica restante é o provisionamento e a validação em produção, descrita na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md) e no [runbook operacional](runbook-operacao.md).
