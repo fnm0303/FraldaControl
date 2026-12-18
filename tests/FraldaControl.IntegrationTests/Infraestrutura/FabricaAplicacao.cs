@@ -19,21 +19,29 @@ public sealed class FabricaAplicacao : WebApplicationFactory<Program>
     public const string SenhaAdmin = "SenhaTeste123";
 
     private readonly string _diretorio;
+    private readonly bool _removerDiretorio;
     private readonly Action<IServiceCollection>? _configurarServicos;
 
-    public FabricaAplicacao(Action<IServiceCollection>? configurarServicos = null)
+    public FabricaAplicacao(
+        Action<IServiceCollection>? configurarServicos = null,
+        string? diretorioExistente = null)
     {
         _configurarServicos = configurarServicos;
-        _diretorio = Path.Combine(Path.GetTempPath(), "fraldacontrol-testes", Guid.NewGuid().ToString("N"));
+        _removerDiretorio = diretorioExistente is null;
+        _diretorio = diretorioExistente
+            ?? Path.Combine(Path.GetTempPath(), "fraldacontrol-testes", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_diretorio);
 
         CaminhoBanco = Path.Combine(_diretorio, "fraldacontrol.teste.db");
         ConnectionString = $"Data Source={CaminhoBanco}";
+        DiretorioBackup = Path.Combine(_diretorio, "backups");
     }
 
     public string CaminhoBanco { get; }
 
     public string ConnectionString { get; }
+
+    public string DiretorioBackup { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -44,6 +52,8 @@ public sealed class FabricaAplicacao : WebApplicationFactory<Program>
         {
             ["ConnectionStrings:Default"] = ConnectionString,
             ["DataProtection:KeysPath"] = chavesDataProtection,
+            ["Backup:Diretorio"] = DiretorioBackup,
+            ["Backup:DiarioAtivo"] = "false",
             ["Seed:AdminEmail"] = EmailAdmin,
             ["Seed:AdminPassword"] = SenhaAdmin
         };
@@ -74,20 +84,23 @@ public sealed class FabricaAplicacao : WebApplicationFactory<Program>
 
         SqliteConnection.ClearAllPools();
 
-        try
+        if (_removerDiretorio)
         {
-            if (Directory.Exists(_diretorio))
+            try
             {
-                Directory.Delete(_diretorio, recursive: true);
+                if (Directory.Exists(_diretorio))
+                {
+                    Directory.Delete(_diretorio, recursive: true);
+                }
             }
-        }
-        catch (IOException)
-        {
-            // Arquivo ainda em uso pelo sistema operacional; o diretório temporário será limpo depois.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Idem.
+            catch (IOException)
+            {
+                // Arquivo ainda em uso pelo sistema operacional; o diretório temporário será limpo depois.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Idem.
+            }
         }
     }
 }

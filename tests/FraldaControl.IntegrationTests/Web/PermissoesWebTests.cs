@@ -147,6 +147,7 @@ public class PermissoesWebTests
                 ["EstoqueIdeal"] = "15"
             }),
             ($"/configuracoes/produtos/{produtoId}/remover", new Dictionary<string, string>()),
+            ("/configuracoes/backup", new Dictionary<string, string>()),
             ("/usuarios/novo", new Dictionary<string, string>
             {
                 ["NomeCompleto"] = "Intruso",

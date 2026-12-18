@@ -35,6 +35,8 @@ public static class HospedagemConfiguracao
         servicos.Configure<ForwardedHeadersOptions>(opcoes =>
         {
             opcoes.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            opcoes.ForwardLimit = 1;
+            opcoes.KnownIPNetworks.Clear();
             opcoes.KnownProxies.Clear();
         });
     }

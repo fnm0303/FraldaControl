@@ -1,3 +1,4 @@
+using FraldaControl.Application.Abstractions;
 using FraldaControl.Application.Servicos;
 using FraldaControl.Domain.Comum;
 using FraldaControl.Web.ViewModels.Configuracoes;
@@ -12,10 +13,17 @@ namespace FraldaControl.Web.Controllers;
 public class ConfiguracoesController : Controller
 {
     private readonly ServicoConfiguracoes _servico;
+    private readonly IBackupBancoService _backupBanco;
+    private readonly ILogger<ConfiguracoesController> _logger;
 
-    public ConfiguracoesController(ServicoConfiguracoes servico)
+    public ConfiguracoesController(
+        ServicoConfiguracoes servico,
+        IBackupBancoService backupBanco,
+        ILogger<ConfiguracoesController> logger)
     {
         _servico = servico;
+        _backupBanco = backupBanco;
+        _logger = logger;
     }
 
     [HttpGet("")]
@@ -144,5 +152,41 @@ public class ConfiguracoesController : Controller
         }
 
         return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost("backup")]
+    public async Task<IActionResult> BaixarBackup(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var resultado = await _backupBanco.GerarAsync("manual", cancellationToken);
+
+            if (!resultado.Sucesso || resultado.Valor is null)
+            {
+                TempData["Erro"] = resultado.Mensagem;
+                return RedirectToAction(nameof(Index));
+            }
+
+            var backup = resultado.Valor;
+            _logger.LogInformation("Backup manual do banco gerado em {NomeArquivo}.", backup.NomeArquivo);
+
+            Response.Headers.CacheControl = "no-store";
+
+            var fluxo = new FileStream(
+                backup.CaminhoArquivo,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 81920,
+                FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+
+            return File(fluxo, "application/vnd.sqlite3", backup.NomeArquivo);
+        }
+        catch (Exception excecao) when (excecao is not OperationCanceledException)
+        {
+            _logger.LogError(excecao, "Falha ao gerar o backup manual do banco.");
+            TempData["Erro"] = "Não foi possível gerar o backup do banco de dados.";
+            return RedirectToAction(nameof(Index));
+        }
     }
 }

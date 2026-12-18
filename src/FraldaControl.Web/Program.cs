@@ -1,4 +1,5 @@
 using FraldaControl.Application.Abstractions;
+using FraldaControl.Infrastructure.CopiasBanco;
 using FraldaControl.Infrastructure.Health;
 using FraldaControl.Infrastructure.Identity;
 using FraldaControl.Infrastructure.Persistence;
@@ -30,6 +31,7 @@ builder.Services.AddScoped<IAutenticacaoService, AutenticacaoService>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AdicionarIdentityFraldaControl();
 builder.Services.AdicionarPersistenciaFraldaControl();
+builder.Services.AdicionarBackupFraldaControl();
 
 builder.Services.AddControllersWithViews(opcoes =>
     opcoes.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
@@ -46,6 +48,7 @@ builder.Services.AddHealthChecks().AddCheck<VerificacaoBancoDados>("banco");
 
 var app = builder.Build();
 
+await BackupInicializacao.ExecutarAsync(app.Services, connectionString, app.Logger);
 await MigracaoBanco.AplicarAsync(app.Services, app.Logger);
 await SemeadorInicial.SemearAsync(
     app.Services,

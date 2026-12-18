@@ -483,3 +483,4 @@ $RECYCLE.BIN/
 *.db-shm
 *.db-wal
 src/FraldaControl.Web/keys/
+src/FraldaControl.Web/backups/
