@@ -1,8 +1,8 @@
 # FraldaControl — Planejamento de Produto
 
 **Status:** rascunho aprovado na entrevista inicial  
-**Versão:** 1.4  
-**Data:** 18/12/2026  
+**Versão:** 1.5  
+**Data:** 19/12/2026  
 **Responsável:** Felipe  
 **Documento técnico:** [decisoes-tecnicas.md](decisoes-tecnicas.md) — fonte única das decisões de stack, arquitetura, persistência, segurança, testes e deploy  
 **Runbook operacional:** [runbook-operacao.md](runbook-operacao.md)
@@ -428,7 +428,7 @@ O modelo de domínio, as regras de negócio e o cálculo de saldo permanecem nes
 
 O detalhamento técnico de cada fase, com entregas, decisões envolvidas e critérios de saída, está na seção 12 de [decisoes-tecnicas.md](decisoes-tecnicas.md).
 
-**Estado em 18/12/2026:** Fases 0 a 3 concluídas. A Fase 4 tem implementação e documentação concluídas (backup manual/automático, hardening, pipeline de publish/deploy e runbook); o provisionamento na Azure, o primeiro deploy e as validações em produção permanecem pendentes.
+**Estado em 19/12/2026:** Fases 0 a 4 concluídas. A Fase 4 foi publicada na Azure (Canada East, plano F1 Linux) e validada em produção em 18 e 19/12/2026, com deploy, smoke tests, persistência, backup, restauração e revisão de logs registrados na seção 9 do [runbook operacional](runbook-operacao.md).
 
 ## 10. Critérios de aceite do MVP
 
@@ -445,11 +445,11 @@ O detalhamento técnico de cada fase, com entregas, decisões envolvidas e crit�
 - [x] Produto no mínimo aparece como crítico; abaixo do ideal, como atenção.
 - [x] Configuração por produto funciona e, sem ela, valem os padrões globais.
 - [x] Seed de tamanhos é idempotente.
-- [ ] Testes de domínio e integração verdes no CI.
-- [ ] Deploy na Azure com HTTPS; dados persistem após reinício.
-- [ ] Rotina de backup do banco definida e testada (exportação manual ou cópia externa).
+- [x] Testes de domínio e integração verdes no CI.
+- [x] Deploy na Azure com HTTPS; dados persistem após reinício e novo deploy.
+- [x] Rotina de backup do banco definida e testada (exportação manual ou cópia externa).
 
-Os critérios de 1 a 13 estão implementados e cobertos por testes automatizados verdes em `Release`. Os critérios 14 a 16 serão marcados após a primeira execução do pipeline completo na `main`, o deploy na Azure e o teste de backup/restauração em produção, registrados na seção 9 do [runbook operacional](runbook-operacao.md).
+Os critérios de 1 a 16 estão implementados, cobertos por testes automatizados verdes em `Release` e validados em produção. Os critérios 14 a 16 foram confirmados na execução do pipeline na `main`, no deploy na Azure e nos testes de backup, restauração e persistência registrados na seção 9 do [runbook operacional](runbook-operacao.md).
 
 ## 11. Registro da entrevista
 
@@ -477,9 +477,9 @@ Os critérios de 1 a 13 estão implementados e cobertos por testes automatizados
 | Seed | Tamanhos RN, P, M, G, XG |
 | Deploy | Azure App Service |
 | Banco em produção | SQLite persistido em `/home/data` |
-| Hospedagem | Azure App Service Linux (.NET 10, plano B1), 1 instância, Always On, HTTPS Only, TLS 1.2+ e health check em `/health` |
+| Hospedagem | Azure App Service Linux (.NET 10, plano F1 gratuito em Canada East), 1 instância, sem Always On no F1, HTTPS Only, TLS 1.2+ e FTPS desabilitado; `/health` validado por smoke tests (health check da plataforma indisponível no F1) |
 | Deploy contínuo | GitHub Actions com publish em artefato e deploy em push na `main` via publish profile |
-| Backup | `VACUUM INTO` diário e pré-deploy; download manual pelo Admin; retenção padrão de 7 dias (logs: 30 dias) |
+| Backup | `VACUUM INTO` diário e pré-deploy; no F1 o backup diário só roda enquanto a aplicação está ativa; download manual pelo Admin; retenção padrão de 7 dias (logs: 30 dias) |
 
 ## 12. Pontos em aberto
 
@@ -488,6 +488,6 @@ Pontos de produto confirmados durante a implementação:
 1. **Valores em R$:** exibidos na lista de movimentações e no detalhe do produto, sem relatórios financeiros no MVP.
 2. **"Estoque ideal" como gatilho de atenção:** a faixa entre o mínimo e o ideal é apenas aviso visual e não bloqueia operações.
 
-A permissão do Usuário para editar/excluir as próprias movimentações foi decidida na Fase 3: somente o Admin edita ou exclui movimentações (RN-18 e DT-42). Na Fase 4 foram definidos o backup manual pelo Admin, o uso de `*.azurewebsites.net` no MVP e a retenção de backups (7 dias) e logs (30 dias).
+A permissão do Usuário para editar/excluir as próprias movimentações foi decidida na Fase 3: somente o Admin edita ou exclui movimentações (RN-18 e DT-42). Na Fase 4 foram definidos o backup manual pelo Admin, o uso de `*.azurewebsites.net` no MVP e a retenção de backups (7 dias) e logs (30 dias). O plano gratuito F1 em Canada East foi mantido definitivamente, sem Always On; por isso o backup diário depende de a aplicação estar ativa, enquanto o backup manual e o snapshot pré-deploy cobrem deploys e cópias periódicas.
 
-A pendência técnica restante é o provisionamento e a validação em produção, descrita na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md) e no [runbook operacional](runbook-operacao.md).
+A Fase 4 foi validada em produção em 18 e 19/12/2026; o registro está na seção 9 do [runbook operacional](runbook-operacao.md) e as evoluções/hardening pós-MVP estão na seção 15 de [decisoes-tecnicas.md](decisoes-tecnicas.md).

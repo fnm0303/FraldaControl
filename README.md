@@ -2,7 +2,7 @@
 
 Aplicação web para uma única família controlar o estoque de fraldas de bebê. O planejamento de produto, as decisões técnicas e o runbook operacional ficam em [`docs/`](docs).
 
-**Status:** Fases 0 (Fundação), 1 (Cadastros), 2 (Estoque), 3 (Configuração e acesso) e 4 (Produção) implementadas e documentadas; o provisionamento na Azure e a validação em produção da Fase 4 estão pendentes.
+**Status:** Fases 0 (Fundação), 1 (Cadastros), 2 (Estoque), 3 (Configuração e acesso) e 4 (Produção) concluídas. A Fase 4 foi publicada e validada em produção na Azure em 18 e 19/12/2026; o registro está na seção 9 do [runbook operacional](docs/runbook-operacao.md).
 
 ## Requisitos
 
@@ -45,12 +45,16 @@ dotnet ef migrations add <Nome> -p src/FraldaControl.Infrastructure -s src/Frald
 
 ## Produção
 
+Em produção a aplicação está publicada em **https://fraldacontrol-prod.azurewebsites.net**, no App Service Linux `fraldacontrol-prod` (plano **F1**, Canada East), com SQLite em `/home/data/fraldacontrol.db`, chaves em `/home/keys` e backups em `/home/backups`. O F1 não oferece Always On: a instância pode dormir após ~20 min sem tráfego e o backup diário só roda enquanto a aplicação está ativa; o backup manual pelo Admin e o snapshot pré-deploy de cada deploy/restart continuam disponíveis.
+
 O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) restaura, verifica a formatação, compila e testa em `Release`; em push na `main`, publica o projeto Web como artefato e faz o deploy no Azure App Service.
 
 Antes de avançar a `main`, configure no GitHub em **Settings > Secrets and variables > Actions**:
 
 - **Variable** `AZURE_WEBAPP_NAME`: nome do App Service.
 - **Secret** `AZURE_WEBAPP_PUBLISH_PROFILE`: XML do publish profile do App Service.
+
+Para o deploy por publish profile, o SCM Basic Auth Publishing Credentials deve estar habilitado (o FTP/FTPS permanece desabilitado). Se a CLI retornar o perfil com `REDACTED`, obtenha o XML pelo portal ou pelo endpoint ARM `publishxml`, conforme o runbook.
 
 O provisionamento do App Service, o Key Vault, as app settings de produção (`/home/data`, `/home/keys`, `/home/backups`), o deploy, o rollback, o backup/restauração e os smoke tests estão no [runbook operacional](docs/runbook-operacao.md).
 
@@ -73,4 +77,4 @@ docs/
 
 ## Fases
 
-O roadmap técnico está na seção 12 de [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md). As Fases 0 e 1 entregam a fundação técnica, o login e os cadastros de marcas, tamanhos e produtos; a Fase 2 entrega movimentações, saldo derivado, dashboard e alertas de estoque com os padrões globais 20/50; a Fase 3 entrega configuração de estoque por produto com fallback global, gestão de usuários pelo Admin, troca de senha e matriz de permissões validada por testes; a Fase 4 entrega snapshot pré-deploy, backup diário com `VACUUM INTO`, download de backup pelo Admin, reforço de hospedagem para a Azure (cabeçalhos encaminhados, HSTS, HTTPS e cookies seguros), pipeline de publish/deploy e o [runbook operacional](docs/runbook-operacao.md). O provisionamento na Azure e a validação em produção ainda precisam ser executados.
+O roadmap técnico está na seção 12 de [`docs/decisoes-tecnicas.md`](docs/decisoes-tecnicas.md). As Fases 0 e 1 entregam a fundação técnica, o login e os cadastros de marcas, tamanhos e produtos; a Fase 2 entrega movimentações, saldo derivado, dashboard e alertas de estoque com os padrões globais 20/50; a Fase 3 entrega configuração de estoque por produto com fallback global, gestão de usuários pelo Admin, troca de senha e matriz de permissões validada por testes; a Fase 4 entrega snapshot pré-deploy, backup manual e diário com `VACUUM INTO`, download de backup pelo Admin, reforço de hospedagem para a Azure (cabeçalhos encaminhados, HSTS, HTTPS e cookies seguros), pipeline de publish/deploy e o [runbook operacional](docs/runbook-operacao.md). A Fase 4 está concluída em produção na Azure (Canada East, plano F1), com validação registrada na seção 9 do runbook.

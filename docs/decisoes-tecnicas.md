@@ -1,8 +1,8 @@
 # FraldaControl — Decisões Técnicas
 
 **Status:** vigente  
-**Versão:** 1.5  
-**Data:** 18/12/2026  
+**Versão:** 1.6  
+**Data:** 19/12/2026  
 **Documento de produto:** [planejamento-produto.md](planejamento-produto.md)  
 **Runbook operacional:** [runbook-operacao.md](runbook-operacao.md)
 
@@ -25,6 +25,7 @@
 | 1.3 | 16/12/2026 | Fase 2 (Estoque) concluída: padrões globais 20/50, fuso fixo `America/Sao_Paulo`, permissões e dashboard confirmados, mapeamento EF, concorrência/retry, seed, testes Web e critérios de saída atualizados. |
 | 1.4 | 17/12/2026 | Fase 3 (Configuração e acesso) concluída: configuração de estoque por produto com fallback global, guarda de exclusão, gestão de usuários, troca de senha, invalidação de sessão, matriz de permissões validada e critérios de saída atualizados. |
 | 1.5 | 18/12/2026 | Fase 4 (Produção) implementada e documentada: backup com `VACUUM INTO`, snapshot de inicialização, backup diário, download pelo Admin, pipeline de publish/deploy, hardening de hospedagem e runbook operacional; provisionamento na Azure e validação em produção pendentes. |
+| 1.6 | 19/12/2026 | Fase 4 (Produção) validada em produção na Azure (Canada East, plano F1 Linux): deploy, smoke tests, persistência após reinício, backup manual e diário, restauração, revisão de logs e segurança registrados no runbook. Escopo do F1 confirmado: sem Always On, health check da plataforma não configurado e backup diário sujeito à aplicação ativa; SCM Basic Auth habilitado apenas para publicação (FTP/FTPS desabilitado). |
 
 ## 2. Princípios técnicos
 
@@ -354,9 +355,10 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 - Data Protection com key ring persistido em `/home/keys` (produção) e `SetApplicationName("FraldaControl")`.
 - Fora de `Development`, ficam ativos `UseForwardedHeaders`, `UseExceptionHandler`, `UseHsts` e `UseHttpsRedirection`. O App Service termina HTTPS e envia `X-Forwarded-For`/`X-Forwarded-Proto`; a aplicação aceita esses cabeçalhos com `ForwardLimit = 1` e `KnownIPNetworks`/`KnownProxies` limpos para funcionar atrás do proxy gerenciado.
-- Cookies de autenticação usam `CookieSecurePolicy.Always` fora de `Development`/`Testing` (DT-21).
+- Cookies de autenticação usam `CookieSecurePolicy.Always` fora de `Development`/`Testing` (DT-21). O cookie antiforgery padrão do ASP.NET Core não define `Secure` explicitamente; o acesso HTTP é redirecionado pela plataforma (`httpsOnly=true`) e o cookie de autenticação permanece com `Secure`, `HttpOnly` e `SameSite=Lax`. Avaliar `AntiforgeryOptions.Cookie.SecurePolicy = Always` como hardening pós-MVP.
 - Em produção, `Seed:AdminPassword` usa referência da Key Vault resolvida pela managed identity do App Service; nenhum segredo é versionado.
-- Acesso administrativo à Azure restrito; senha inicial do Admin trocada no primeiro acesso.
+- Acesso administrativo à Azure restrito; senha inicial do Admin trocada no primeiro acesso e segredo da Key Vault atualizado após a troca.
+- No MVP o key ring de Data Protection fica persistido em `/home/keys` sem encryptor XML adicional (aviso `No XML encryptor configured` esperado nos logs); o diretório fica restrito ao App Service e ao acesso administrativo. Criptografia das chaves com Key Vault exigiria nova dependência e fica para o pós-MVP.
 - Logs não devem conter senhas, tokens ou dados sensíveis.
 
 ## 7. Validação, erros e logs
@@ -493,12 +495,14 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 
 | ID | Decisão | Consequência |
 |---|---|---|
-| DT-31 | Azure App Service (Linux), runtime .NET 10, plano Basic ou superior, **1 instância**, Always On, HTTPS Only, TLS 1.2+ e health check em `/health` | Simplicidade e baixo custo, compatível com SQLite |
+| DT-31 | Azure App Service (Linux), runtime .NET 10, plano F1 (gratuito) em Canada East, **1 instância**, sem Always On no F1, HTTPS Only, TLS 1.2+, FTPS desabilitado e `/health` validado (health check da plataforma indisponível no F1) | Simplicidade e baixo custo, compatível com SQLite |
 
 - Domínio `*.azurewebsites.net` no MVP; domínio personalizado é opcional. Access Restrictions por IP podem ser usadas conforme a necessidade.
 - Deployment slots e scale-out não são usados com SQLite (o swap pode trocar o arquivo em uso e múltiplas instâncias geram escritas concorrentes).
-- Health check verifica a aplicação e o acesso ao banco.
-- App settings de produção: `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Default="Data Source=/home/data/fraldacontrol.db"`, `DataProtection__KeysPath=/home/keys`, `Backup__Diretorio=/home/backups`, `Seed__AdminEmail` e `Seed__AdminPassword` como referência da Key Vault resolvida por managed identity.
+- `/health` verifica a aplicação e o acesso ao banco e é exercitado nos smoke tests; no F1 o recurso de health check gerenciado da plataforma não é configurado.
+- Produção (provisionada em 18/12/2026): App Service `fraldacontrol-prod`, plano `asp-fraldacontrol-prod` F1 Linux em Canada East, região `canadaeast`. O F1 não oferece Always On e pode suspender a instância após ~20 min sem tráfego; o backup diário só executa enquanto a aplicação está ativa e o timer reinicia a cada subida. A cópia manual pelo Admin e o snapshot `pre-deploy` continuam disponíveis; se a rotina diária contínua for necessária, avaliar B1 com Always On.
+- SCM Basic Auth Publishing Credentials habilitado exclusivamente para publicação via publish profile/ZipDeploy; FTP/FTPS permanece desabilitado.
+- App settings de produção: `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Default="Data Source=/home/data/fraldacontrol.db"`, `DataProtection__KeysPath=/home/keys`, `Backup__Diretorio=/home/backups`, `Backup__DiarioAtivo=true`, `Backup__IntervaloHoras=24`, `Backup__RetencaoDias=7`, `Seed__AdminEmail` e `Seed__AdminPassword` como referência da Key Vault resolvida por managed identity.
 - Provisionamento, configuração do Key Vault, deploy, backup, restauração e smoke tests estão no [runbook operacional](runbook-operacao.md).
 
 ### 11.2 Pipeline
@@ -527,7 +531,7 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - O backup diário é executado por `ServicoBackupDiario` (`BackgroundService`) a cada `Backup:IntervaloHoras` (padrão 24h), habilitado por padrão fora de Development/Testing e desabilitado via `Backup:DiarioAtivo=false`.
 - O botão **"Baixar backup"** em `/configuracoes` chama `POST /configuracoes/backup`, restrito ao Admin, com antiforgery; gera um backup `manual-*.db`, responde com `Cache-Control: no-store` e remove o arquivo temporário após o envio.
 - Em produção os backups ficam em `/home/backups`, persistido pelo App Service; a cópia externa no MVP é feita pelo download manual do Admin (Blob Storage fica para evolução pós-MVP).
-- Restauração: parar a aplicação, substituir o arquivo pelo snapshot, subir a versão compatível e validar o health check e os smoke tests, conforme o [runbook operacional](runbook-operacao.md).
+- Restauração: preservar o banco atual, parar a aplicação, substituir o conteúdo de `/home/data/fraldacontrol.db` pelo snapshot via Kudu VFS com o app parado (sem `rm`/`mv` com o arquivo aberto no Azure Files), remover `-wal`/`-shm`/`-journal` remanescentes, iniciar a aplicação na versão compatível e validar o health check e os smoke tests, conforme o [runbook operacional](runbook-operacao.md).
 
 ### 11.4 Logs e observabilidade
 
@@ -538,7 +542,8 @@ As entidades, campos, relacionamentos e regras de negócio estão no planejament
 - Não registrar senhas, tokens, connection strings ou dados pessoais desnecessários.
 - Erros de migration, lock e falha de health check devem ser logados com contexto.
 - O correlation ID é devolvido em `X-Correlation-ID` e exibido na página de erro como código de rastreio (DT-38).
-- O App Service mantém application logging em filesystem no log stream e em `/home/LogFiles`, com retenção operacional de 30 dias; backups usam retenção padrão de 7 dias. A operação dos logs está no [runbook operacional](runbook-operacao.md).
+- O App Service mantém application logging em filesystem no log stream e em `/home/LogFiles` (`*_docker.log`, `StartupLogs/*_success.log` e `StartupLogs/.sources/*_containerStream.log`), com retenção operacional de 30 dias; backups usam retenção padrão de 7 dias. A operação dos logs está no [runbook operacional](runbook-operacao.md).
+- O aviso `Failed to determine the https port for redirect` do `HttpsRedirectionMiddleware` é esperado no Linux (TLS encerrado no proxy; redirecionamento HTTP→HTTPS feito pela plataforma com `httpsOnly=true`). O aviso `No XML encryptor configured` do Data Protection também é esperado no MVP (key ring persistido em `/home/keys` sem criptografia adicional).
 
 ### 11.5 Migração para Azure SQL
 
@@ -694,7 +699,7 @@ Fase concluída em 17/12/2026, com build e testes de domínio, integração e We
 
 **Entregas:**
 
-- App Service Linux com .NET 10, plano Basic ou superior, HTTPS Only, Always On, TLS 1.2+, health check em `/health`, 1 instância e sem deployment slots.
+- App Service Linux com .NET 10 em Canada East, plano F1 (gratuito) no MVP, HTTPS Only, TLS 1.2+, FTPS desabilitado, 1 instância, sem deployment slots e sem Always On no F1; `/health` validado nos smoke tests.
 - Configurações de produção: connection string em `/home/data`, key ring em `/home/keys`, backups em `/home/backups`, seed do Admin e segredo em Key Vault via managed identity.
 - Ajustes de produção: `UseForwardedHeaders` com `ForwardLimit = 1` atrás do proxy, HSTS, `UseHttpsRedirection`, cookies `Secure`, migrations com retry e criação de diretórios.
 - Pipeline GitHub Actions com restore, verificação de formatação, build Release, testes, publish em artefato e deploy por publish profile (`AZURE_WEBAPP_NAME` e `AZURE_WEBAPP_PUBLISH_PROFILE`).
@@ -705,13 +710,13 @@ Fase concluída em 17/12/2026, com build e testes de domínio, integração e We
 
 **Critérios de saída:**
 
-- [ ] Aplicação acessível por HTTPS na URL da Azure.
-- [ ] Dados persistem após reinício e novo deploy.
-- [ ] Backup e restauração testados com sucesso em produção.
-- [ ] Health check e logs operacionais funcionando.
-- [ ] Critérios de aceite do MVP (planejamento de produto, seção 10) atendidos.
+- [x] Aplicação acessível por HTTPS na URL da Azure.
+- [x] Dados persistem após reinício e novo deploy.
+- [x] Backup e restauração testados com sucesso em produção.
+- [x] Health check e logs operacionais funcionando.
+- [x] Critérios de aceite do MVP (planejamento de produto, seção 10) atendidos.
 
-Implementação e documentação concluídas em 18/12/2026, com build e testes de domínio, integração e Web verdes em `Release`. Os critérios de saída dependentes do ambiente Azure permanecem abertos até o provisionamento, o primeiro deploy e o registro das validações na seção 9 do [runbook operacional](runbook-operacao.md).
+Implementação e documentação concluídas em 18/12/2026; validação em produção concluída em 19/12/2026 (App Service `fraldacontrol-prod`, Canada East, plano F1 Linux), com build e testes de domínio, integração e Web verdes em `Release`, deploy via GitHub Actions, smoke tests, persistência após reinício, backup manual e diário, teste de restauração e revisão de logs/segurança registrados na seção 9 do [runbook operacional](runbook-operacao.md).
 
 ### 12.7 Pós-MVP
 
@@ -744,6 +749,8 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 | Fragmentação de índice por `Guid` | Queda de performance com volume alto | `Guid.CreateVersion7()` (ordenado no tempo) |
 | Falha de migration em produção | Aplicação indisponível | Backup antes do deploy, migration com retry e rollback por artefato + backup |
 | Exclusão acidental de histórico | Perda de dados | `Restrict`, desativação, confirmação e backup |
+| Limite do plano F1 (sem Always On) | Backup diário atrasa ou não roda enquanto a aplicação dorme | Manter backup manual periódico e `pre-deploy` antes de mudanças de schema; migrar para B1 se a rotina diária contínua for necessária |
+| Restauração no Azure Files (SMB) | `rm`/`mv` com o banco aberto falha e pode derrubar o container | Parar a aplicação ou sobrescrever via Kudu VFS com validação de hash e retestar, conforme a seção 7 do runbook |
 | Escopo crescer para relatórios/consumo | Atraso no MVP | Backlog separado e critérios de aceite fechados |
 
 ## 14. Índice de decisões
@@ -780,7 +787,7 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 | DT-28 | UI pt-BR, cultura/fuso e formatação | Aceita | 8 |
 | DT-29 | Rotas `{id:guid}` e escrita via POST + antiforgery | Aceita | 8 |
 | DT-30 | Testes de domínio + integração; sem E2E no MVP | Aceita | 9 |
-| DT-31 | Azure App Service Linux, 1 instância, Always On, HTTPS e health check | Aceita | 11.1 |
+| DT-31 | Azure App Service Linux (plano F1, Canada East), 1 instância, sem Always On no F1, HTTPS, TLS 1.2+ e `/health` validado | Aceita | 11.1 |
 | DT-32 | Pipeline GitHub Actions com deploy por publish profile | Aceita | 11.2 |
 | DT-33 | Backup diário/pré-deploy com `VACUUM INTO`, download pelo Admin e retenção padrão de 7 dias | Aceita | 11.3 |
 | DT-34 | Logs via `ILogger`; Application Insights depois | Aceita | 11.4 |
@@ -797,11 +804,13 @@ Ordem sugerida, cada item exigindo nova decisão técnica registrada neste docum
 
 Itens ainda não fechados:
 
-1. **Provisionamento e validação em produção:** criar os recursos Azure, configurar Key Vault, managed identity, variável/secret do GitHub e executar o primeiro deploy, os smoke tests e o teste de restauração conforme o [runbook operacional](runbook-operacao.md).
+1. **Cópia externa automática de backups:** armazenamento em Blob Storage fica para evolução pós-MVP; no MVP a cópia externa é feita pelo download manual do Admin.
 2. **Gatilho de migração para Azure SQL:** acompanhar os critérios da DT-35 (mais de uma instância, locks recorrentes, volume/latência acima do aceitável ou exigência de SLA).
-3. **Cópia externa automática de backups:** armazenamento em Blob Storage fica para evolução pós-MVP; no MVP a cópia externa é feita pelo download manual do Admin.
+3. **Hardening pós-MVP:** avaliar `AntiforgeryOptions.Cookie.SecurePolicy = Always` e criptografia das chaves de Data Protection com Key Vault (exigiria dependência adicional).
 
-Itens resolvidos na Fase 4: botão "Baixar backup" via `VACUUM INTO` para o Admin (DT-33); adoção de `*.azurewebsites.net` no MVP com Access Restrictions por IP opcionais; retenção de 7 dias para backups (configurável) e 30 dias para logs. A permissão do Usuário para editar/excluir as próprias movimentações foi resolvida na Fase 3 (DT-42).
+Itens resolvidos na Fase 4: provisionamento na Azure em Canada East (Resource Group `rg-fraldacontrol-prod`, plano F1 Linux `asp-fraldacontrol-prod`, App Service `fraldacontrol-prod`, Key Vault `kv-fraldacontrol-prod` com RBAC e managed identity), configuração do GitHub Actions, deploy, smoke tests, persistência após reinício, backup manual e diário, restauração, revisão de logs e segurança — todos registrados na seção 9 do [runbook operacional](runbook-operacao.md) em 18 e 19/12/2026. Também foram resolvidos na Fase 4: botão "Baixar backup" via `VACUUM INTO` para o Admin (DT-33); adoção de `*.azurewebsites.net` no MVP com Access Restrictions por IP opcionais; retenção de 7 dias para backups (configurável) e 30 dias para logs. A permissão do Usuário para editar/excluir as próprias movimentações foi resolvida na Fase 3 (DT-42).
+
+**Limitação aceita do F1:** o plano gratuito não oferece Always On nem health check gerenciado da plataforma; a instância pode dormir após ~20 min sem tráfego e o backup diário só roda enquanto a aplicação está ativa (o timer reinicia a cada subida). O backup manual pelo Admin e o snapshot `pre-deploy` continuam sendo as cópias garantidas; migrar para B1 com Always On fica como decisão futura somente se a rotina diária contínua for necessária.
 
 ## 16. Referências
 
